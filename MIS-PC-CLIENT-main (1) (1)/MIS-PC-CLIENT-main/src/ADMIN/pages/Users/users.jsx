@@ -118,10 +118,14 @@ const Users = () => {
       }));
       setAllLines(lineList);
 
-      const stageList = (stagesRes.data || []).map((s) => ({
+      // stages/all may return either a bare array or { data: [...] }
+      const rawStages = Array.isArray(stagesRes.data)
+        ? stagesRes.data
+        : stagesRes.data?.data || [];
+      const stageList = rawStages.map((s) => ({
         value: s._id || s.id,
         label: s.name,
-        lineId: s.line_id, // remove if stages aren't scoped to a line
+        lineId: s.line_id,
       }));
 
       setAllStages(stageList);
@@ -147,10 +151,15 @@ const Users = () => {
     return matchesSearch && matchesStatus;
   });
 
-  console.log("Line value:", lineValue, "Stage value:", Form.useWatch("stageId", form));
   // Lines scoped to selected factory; stages scoped to selected line.
-  const lineOptionsForForm = allLines.filter((l) => l.factoryId === factoryValue);
-  const stageOptionsForForm = allStages.filter((s) => s.lineId === lineValue);
+  // Coerce IDs so number/string mismatches don't empty the stage dropdown
+  // and cause operators to be saved against the wrong station.
+  const lineOptionsForForm = allLines.filter(
+    (l) => Number(l.factoryId) === Number(factoryValue)
+  );
+  const stageOptionsForForm = allStages.filter(
+    (s) => Number(s.lineId) === Number(lineValue)
+  );
 
   const openAddModal = (preset = {}) => {
     setEditingRecord(null);

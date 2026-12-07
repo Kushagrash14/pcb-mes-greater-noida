@@ -342,7 +342,8 @@ export const validateProductionOrderSequence = async (
     return {
       ok: false,
       errorType: "SERIAL_IN_REWORK",
-      message: "This product is currently under rework and cannot continue normal production.",
+      message:
+        "This product is currently under rework. Complete rework in Quality Actions, then wait for Admin approval in Quality Control before scanning again.",
       productionOrderId: item.production_order_id,
       serialNo: item.serial_no,
     };
@@ -353,7 +354,7 @@ export const validateProductionOrderSequence = async (
       ok: false,
       errorType: "SERIAL_PENDING_QA",
       message:
-        "This product is awaiting QA approval and cannot continue production.",
+        "This product is awaiting QA approval and cannot continue production. Ask an Admin to open Quality Control, select this serial, and click Approve — then resume scanning.",
       productionOrderId: item.production_order_id,
       serialNo: item.serial_no,
     };

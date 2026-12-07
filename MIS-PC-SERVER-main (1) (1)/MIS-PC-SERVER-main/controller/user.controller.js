@@ -2,6 +2,39 @@ import pool from "../DB/config/mysql.config.js";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 
+async function assertOperatorStageMatchesLine(lineId, stageId) {
+  if (!lineId || !stageId) {
+    return {
+      ok: false,
+      message: "Operators require both a production line and a station/stage.",
+    };
+  }
+
+  const [rows] = await pool.query(
+    `
+    SELECT id, name, line_id
+    FROM stages
+    WHERE id = ?
+      AND is_active = 1
+    LIMIT 1
+    `,
+    [stageId]
+  );
+
+  if (!rows.length) {
+    return { ok: false, message: "Selected stage was not found or is inactive." };
+  }
+
+  if (Number(rows[0].line_id) !== Number(lineId)) {
+    return {
+      ok: false,
+      message: `Stage "${rows[0].name}" does not belong to the selected production line.`,
+    };
+  }
+
+  return { ok: true, stage: rows[0] };
+}
+
 // createUser
 
 export const createUser = async (req, res) => {
@@ -23,6 +56,16 @@ export const createUser = async (req, res) => {
         success: false,
         message: "Username, password, name and role are required",
       });
+    }
+
+    if (role === "OPERATOR") {
+      const stageCheck = await assertOperatorStageMatchesLine(line_id, stage_id);
+      if (!stageCheck.ok) {
+        return res.status(400).json({
+          success: false,
+          message: stageCheck.message,
+        });
+      }
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
@@ -346,6 +389,39 @@ export const updateUser = async (req, res) => {
       return res.status(400).json({
         message: "No fields to update",
       });
+    }
+
+    const nextRole = req.body.role;
+    const nextLineId = req.body.line_id;
+    const nextStageId = req.body.stage_id;
+    const shouldValidateStage =
+      nextRole === "OPERATOR" ||
+      nextLineId !== undefined ||
+      nextStageId !== undefined;
+
+    if (shouldValidateStage) {
+      const [[existing]] = await pool.query(
+        `SELECT role, line_id, stage_id FROM users WHERE id = ? LIMIT 1`,
+        [id]
+      );
+
+      if (!existing) {
+        return res.status(404).json({ message: "User not found" });
+      }
+
+      const role = nextRole ?? existing.role;
+      if (role === "OPERATOR") {
+        const stageCheck = await assertOperatorStageMatchesLine(
+          nextLineId !== undefined ? nextLineId : existing.line_id,
+          nextStageId !== undefined ? nextStageId : existing.stage_id
+        );
+        if (!stageCheck.ok) {
+          return res.status(400).json({
+            success: false,
+            message: stageCheck.message,
+          });
+        }
+      }
     }
 
     values.push(id);

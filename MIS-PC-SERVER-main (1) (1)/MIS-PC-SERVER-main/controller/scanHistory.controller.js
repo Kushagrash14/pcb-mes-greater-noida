@@ -15,12 +15,15 @@ async function syncProduction(conn, {
     lastSequence
 }) {
 
-    // Check if production exists
+    // Production is unique per (product_id, line_id, serial_no) — same
+    // serial can progress independently on different lines.
     const [[production]] = await conn.query(
         `SELECT id
          FROM production
-         WHERE serial_no = ?`,
-        [scanned_value]
+         WHERE serial_no = ?
+           AND product_id = ?
+           AND line_id = ?`,
+        [scanned_value, product_id, line_id]
     );
 
     if (!production) {
@@ -55,17 +58,21 @@ async function syncProduction(conn, {
                   current_sequence_no = ?,
                   updated_at = NOW()
               WHERE serial_no = ?
+                AND product_id = ?
+                AND line_id = ?
                 AND status NOT IN ('REWORK', 'REJECTED')`,
             [
                 stage_id,
                 currentSeq,
-                scanned_value
+                scanned_value,
+                product_id,
+                line_id
             ]
         );
 
     }
 
-    // Last stage reached
+    // Last stage reached (line-local sequence)
     if (currentSeq === lastSequence) {
 
         await conn.query(
@@ -75,8 +82,10 @@ async function syncProduction(conn, {
                 completed_at = NOW(),
                 updated_at = NOW()
              WHERE serial_no = ?
+               AND product_id = ?
+               AND line_id = ?
              AND status NOT IN ('REWORK', 'REJECTED')`,
-            [scanned_value]
+            [scanned_value, product_id, line_id]
         );
 
     }
@@ -210,10 +219,13 @@ const resolveCustomerQr = async (conn, customerQr) => {
 
 //-------- validating stage sequence (this will ensure no any stage/station should be skipped on production line) -------
 // Do not confuse with production order sequence validation wich is use to validate product srialise seuence, which is a separate check
-const validateScanSequence = async (conn,{ scanned_value, stage_id, product_id, currentSeq }) => {
+const validateScanSequence = async (conn,{ scanned_value, stage_id, product_id, line_id, currentSeq, stage_name = null }) => {
 
   // ============================================================
-  // 1. Get last successful PHYSICAL MES stage
+  // 1. Get last successful PHYSICAL MES stage ON THIS LINE
+  //
+  // sequence_no is line-local (each line's flow restarts at 1).
+  // Cross-line history must not be treated as "already past".
   // ============================================================
 
   const [lastScanRows] = await conn.query(
@@ -221,16 +233,17 @@ const validateScanSequence = async (conn,{ scanned_value, stage_id, product_id, 
     SELECT MAX(sequence_no) AS lastSeq
     FROM scan_history
     WHERE scanned_value = ?
+      AND line_id = ?
       AND status = 'SUCCESS'
     `,
-    [scanned_value]
+    [scanned_value, line_id]
   );
 
   const lastSeq = Number(lastScanRows[0]?.lastSeq || 0);
 
 
   // ============================================================
-  // 2. Duplicate scan check
+  // 2. Duplicate scan check (same physical stage)
   // ============================================================
 
   const [duplicate] = await conn.query(
@@ -239,12 +252,14 @@ const validateScanSequence = async (conn,{ scanned_value, stage_id, product_id, 
     FROM scan_history
     WHERE scanned_value = ?
       AND stage_id = ?
+      AND line_id = ?
       AND status = 'SUCCESS'
     LIMIT 1
     `,
     [
       scanned_value,
-      stage_id
+      stage_id,
+      line_id
     ]
   );
 
@@ -258,7 +273,7 @@ const validateScanSequence = async (conn,{ scanned_value, stage_id, product_id, 
 
 
   // ============================================================
-  // 3. Backward / already completed validation
+  // 3. Backward / already completed validation (line-local)
   // ============================================================
 
   if (currentSeq === lastSeq) {
@@ -281,10 +296,16 @@ const validateScanSequence = async (conn,{ scanned_value, stage_id, product_id, 
 
 
   // ============================================================
-  // 4. Check skipped stages
+  // 4. Check skipped stages (same product + line flow only)
   // ============================================================
 
   if (currentSeq > lastSeq + 1) {
+    // Prerequisites are strictly PRIOR stages on this line:
+    // sequences (lastSeq+1) .. (currentSeq-1). Never include the
+    // station currently being scanned.
+    const priorFrom = Number(lastSeq) + 1;
+    const priorTo = Number(currentSeq) - 1;
+
     const [skippedStages] = await conn.query(
       `
       SELECT
@@ -293,7 +314,7 @@ const validateScanSequence = async (conn,{ scanned_value, stage_id, product_id, 
         psf.is_external_dependency,
         psf.external_source_type,
         psf.external_machine_type,
-        S.machine_code,
+        s.machine_code,
         s.name AS stage_name
 
       FROM product_stage_flow psf
@@ -302,14 +323,21 @@ const validateScanSequence = async (conn,{ scanned_value, stage_id, product_id, 
         ON s.id = psf.stage_id
 
       WHERE psf.product_id = ?
-        AND psf.sequence_no BETWEEN ? AND ?
+        AND psf.line_id = ?
+        AND psf.sequence_no >= ?
+        AND psf.sequence_no <= ?
+        AND psf.sequence_no < ?
+        AND psf.stage_id <> ?
 
       ORDER BY psf.sequence_no ASC
       `,
       [
         product_id,
-        lastSeq + 1,
-        currentSeq - 1,
+        line_id,
+        priorFrom,
+        priorTo,
+        currentSeq,
+        stage_id,
       ]
     );
 
@@ -318,7 +346,11 @@ const validateScanSequence = async (conn,{ scanned_value, stage_id, product_id, 
     // Separate normal stages from external dependencies
     // ----------------------------------------------------------
 
-    const normalMissingStages = skippedStages.filter(stage => !stage.is_external_dependency);
+    const normalMissingStages = skippedStages.filter(stage =>
+      !stage.is_external_dependency &&
+      Number(stage.stage_id) !== Number(stage_id) &&
+      Number(stage.sequence_no) < Number(currentSeq)
+    );
     const externalDependencies = skippedStages.filter(stage => stage.is_external_dependency);
 
 
@@ -327,6 +359,11 @@ const validateScanSequence = async (conn,{ scanned_value, stage_id, product_id, 
     // ==========================================================
 
     if (normalMissingStages.length) {
+      const missingNames = normalMissingStages
+        .map(stage => stage.stage_name)
+        .join(", ");
+      const atStation = stage_name ? ` at ${stage_name}` : "";
+
       return {
         ok: false,
         errorType: "MISSING_STAGES",
@@ -336,8 +373,8 @@ const validateScanSequence = async (conn,{ scanned_value, stage_id, product_id, 
           stage_name: stage.stage_name,
         })),
 
-        message:`"${scanned_value}": missing stage(s) ` + `${normalMissingStages.map(stage => stage.stage_name)
-          .join(", ")} must be scanned first.`,
+        message:
+          `"${scanned_value}"${atStation}: missing stage(s) ${missingNames} must be scanned first.`,
       };
     }
 
@@ -824,13 +861,16 @@ const checkExternalDependency = async (conn,{external_source_type, external_mach
   return { ok: true };
 };
 
-const checkProductStatus = async (conn, scanned_value) => {
+const checkProductStatus = async (conn, scanned_value, { product_id, line_id } = {}) => {
     const [[product]] = await conn.query(
         `SELECT status
          FROM production
          WHERE serial_no = ?
-         AND product_id IS NOT NULL LIMIT 1`,
-        [scanned_value]
+           AND (? IS NULL OR product_id = ?)
+           AND (? IS NULL OR line_id = ?)
+         AND product_id IS NOT NULL
+         LIMIT 1`,
+        [scanned_value, product_id ?? null, product_id ?? null, line_id ?? null, line_id ?? null]
     );
 
     if (!product)
@@ -1234,11 +1274,12 @@ const handleGroupScan = async (conn, res, ctx) => {
         sequence_no
       FROM scan_history
       WHERE scanned_value = ?
+        AND line_id = ?
         AND status = 'SUCCESS'
       ORDER BY sequence_no DESC, scanned_at DESC
       LIMIT 1
       `,
-      [code]
+      [code, line_id]
     );
 
     if (!lastRows.length) {
@@ -1581,7 +1622,9 @@ const handleGroupScan = async (conn, res, ctx) => {
           scanned_value: member.scanned_value,
           stage_id,
           product_id,
+          line_id,
           currentSeq,
+          stage_name: ctx.stage_name || null,
         });
 
         if (!validation.ok) {
@@ -2410,10 +2453,11 @@ export const submitScan = async (req, res) => {
       SELECT sequence_no
       FROM product_stage_flow
       WHERE product_id = ?
+        AND line_id = ?
         AND scan_mode = 'CUSTOMER_BINDING'
       LIMIT 1
       `,
-      [product_id]
+      [product_id, line_id]
     );
 
     const bindingSequence = bindingStageRows.length
@@ -2455,6 +2499,7 @@ export const submitScan = async (req, res) => {
           SELECT MAX(sequence_no)
           FROM product_stage_flow
           WHERE product_id = psf.product_id
+            AND line_id = psf.line_id
         ) AS last_sequence
 
       FROM product_stage_flow psf
@@ -2471,9 +2516,10 @@ export const submitScan = async (req, res) => {
         ON pr.id = pc.printer_id
 
       WHERE psf.product_id = ?
+        AND psf.line_id = ?
         AND psf.stage_id = ?
       `,
-      [resolvedProductId, stage_id]
+      [resolvedProductId, line_id, stage_id]
     );
 
     if (!flowRows.length) {
@@ -2569,7 +2615,10 @@ export const submitScan = async (req, res) => {
       // Product QR Scan
       // ----------------------------------------------------------
 
-      const productStatus = await checkProductStatus(conn, scanned_value);
+      const productStatus = await checkProductStatus(conn, scanned_value, {
+        product_id: resolvedProductId,
+        line_id,
+      });
 
       if (!productStatus.ok) {
         return res.status(400).json(productStatus);
@@ -2584,6 +2633,7 @@ export const submitScan = async (req, res) => {
       factory_id,
       line_id,
       stage_id,
+      stage_name,
       userId,
 
       // Physical value scanned by operator
@@ -2626,7 +2676,9 @@ export const submitScan = async (req, res) => {
         scanned_value: productionSerial,
         stage_id,
         product_id: resolvedProductId,
+        line_id,
         currentSeq,
+        stage_name,
       });
 
       if (!validation.ok) {
@@ -2747,8 +2799,11 @@ export const createGroup = async (req, res) => {
       return res.status(400).json({ success: false, message: "User is not assigned to a stage" });
 
     const [flowRows] = await conn.query(
-      `SELECT sequence_no, scan_mode FROM product_stage_flow WHERE product_id = ? AND stage_id = ?`,
-      [product_id, stage_id]
+      `SELECT psf.sequence_no, psf.scan_mode, s.name AS stage_name
+       FROM product_stage_flow psf
+       JOIN stages s ON s.id = psf.stage_id
+       WHERE psf.product_id = ? AND psf.line_id = ? AND psf.stage_id = ?`,
+      [product_id, line_id, stage_id]
     );
 
     if (!flowRows.length)
@@ -2791,7 +2846,9 @@ export const createGroup = async (req, res) => {
         scanned_value,
         stage_id,
         product_id,
+        line_id,
         currentSeq,
+        stage_name: flowRows[0]?.stage_name || null,
       });
 
       if (!sequenceValidation.ok)

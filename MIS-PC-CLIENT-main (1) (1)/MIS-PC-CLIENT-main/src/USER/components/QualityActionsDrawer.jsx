@@ -116,7 +116,7 @@ export default function QualityActionsDrawer({ open, onClose }) {
         res?.data?.message ||
         (reworkMode === "START"
           ? "Product moved to rework"
-          : "Rework completed successfully")
+          : "Rework submitted. Admin must Approve it in Quality Control before scanning resumes.")
       );
 
       resetForm();

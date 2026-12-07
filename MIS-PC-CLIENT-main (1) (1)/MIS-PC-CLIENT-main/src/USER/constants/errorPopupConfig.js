@@ -13,6 +13,13 @@ export const ERROR_POPUP_CONFIG = {
   MISSING_STAGES: { popupType: "MISSING", title: "Missing Stage(s)" },
   EXTERNAL_DEPENDENCY_FAILED: { popupType: "ERROR", title: "External Machine Validation Failed" },
 
+  // ---- quality / rework gates ----
+  SERIAL_PENDING_QA: { popupType: "ERROR", title: "Awaiting QA Approval" },
+  SERIAL_IN_REWORK: { popupType: "ERROR", title: "Under Rework" },
+  SERIAL_REJECTED: { popupType: "ERROR", title: "Product Rejected" },
+  PRODUCT_REJECTED: { popupType: "ERROR", title: "Product Rejected" },
+  PRODUCT_COMPLETED: { popupType: "ERROR", title: "Already Completed" },
+
   // ---- CUSTOMER_BINDING (two-scan: PCB QR then Customer QR) ----
   PCB_QR_REQUIRED: { popupType: "ERROR", title: "PCB QR Required" },
   CUSTOMER_QR_REQUIRED: { popupType: "ERROR", title: "Customer QR Required" },
