@@ -377,7 +377,17 @@ export const createProductionOrder = async (req, res) => {
       targetQty,
       sequenceMode = "NON_SEQUENTIAL",
       plannedDate,
+      orderPrefix = "PN",
     } = req.body;
+
+    const normalizedOrderPrefix =
+      typeof orderPrefix === "string" ? orderPrefix.trim().toUpperCase() : "";
+
+    if (!/^[A-Z]{1,10}$/.test(normalizedOrderPrefix)) {
+      return res.status(400).json({
+        message: "Order prefix must contain 1 to 10 letters (A-Z).",
+      });
+    }
 
     // ============================================================
     // GET USER'S FACTORY
@@ -671,7 +681,7 @@ export const createProductionOrder = async (req, res) => {
     const month = String(today.getMonth() + 1).padStart(2, "0");
     const day = String(today.getDate()).padStart(2, "0");
 
-    const datePrefix = `PO${year}${month}${day}`;
+    const datePrefix = `${normalizedOrderPrefix}${year}${month}${day}`;
 
     const [orderRows] = await connection.query(
       `
