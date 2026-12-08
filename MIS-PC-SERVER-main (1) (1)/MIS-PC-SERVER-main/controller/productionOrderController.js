@@ -377,17 +377,7 @@ export const createProductionOrder = async (req, res) => {
       targetQty,
       sequenceMode = "NON_SEQUENTIAL",
       plannedDate,
-      orderPrefix = "PN",
     } = req.body;
-
-    const normalizedOrderPrefix =
-      typeof orderPrefix === "string" ? orderPrefix.trim().toUpperCase() : "";
-
-    if (!/^[A-Z]{1,10}$/.test(normalizedOrderPrefix)) {
-      return res.status(400).json({
-        message: "Order prefix must contain 1 to 10 letters (A-Z).",
-      });
-    }
 
     // ============================================================
     // GET USER'S FACTORY
@@ -624,6 +614,20 @@ export const createProductionOrder = async (req, res) => {
       throw new Error("Production serial rule is invalid");
     }
 
+    // The first Fixed Text / Prefix segment defines the product's prefix.
+    // Do not take a caller-supplied prefix or use a hardcoded fallback.
+    const orderPrefix = rule[0]?.type === "STATIC"
+      ? String(rule[0].value ?? "")
+      : "";
+
+    if (!orderPrefix.trim() || orderPrefix.length > 30) {
+      const error = new Error(
+        "Set a Fixed Text / Prefix of 1 to 30 characters as the first segment in this product's Production Serial Rule."
+      );
+      error.status = 400;
+      throw error;
+    }
+
     // ============================================================
     // FIND SERIAL SEGMENT
     // ============================================================
@@ -681,18 +685,18 @@ export const createProductionOrder = async (req, res) => {
     const month = String(today.getMonth() + 1).padStart(2, "0");
     const day = String(today.getDate()).padStart(2, "0");
 
-    const datePrefix = `${normalizedOrderPrefix}${year}${month}${day}`;
+    const datePrefix = `${orderPrefix}${year}${month}${day}`;
 
     const [orderRows] = await connection.query(
       `
       SELECT order_no
       FROM production_orders
-      WHERE order_no LIKE ?
+      WHERE LEFT(order_no, CHAR_LENGTH(?)) = ?
       ORDER BY id DESC
       LIMIT 1
       FOR UPDATE
       `,
-      [`${datePrefix}%`]
+      [datePrefix, datePrefix]
     );
 
     let orderNumber = 1;

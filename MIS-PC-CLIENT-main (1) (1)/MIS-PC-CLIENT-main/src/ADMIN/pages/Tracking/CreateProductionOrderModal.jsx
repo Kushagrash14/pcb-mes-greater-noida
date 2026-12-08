@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Modal, Form, Input, Select, InputNumber, Radio, DatePicker, Alert, message } from "antd";
+import { Modal, Form, Select, InputNumber, Radio, DatePicker, Alert, message } from "antd";
 import dayjs from "dayjs";
 import api from "../../../services/API/api";
 
@@ -76,7 +76,6 @@ const ProductionOrderFormModal = ({
 
       form.setFieldsValue({
         sequenceMode: "NON_SEQUENTIAL",
-        orderPrefix: "PN",
         plannedDate: dayjs(),
       });
     }
@@ -132,10 +131,7 @@ const ProductionOrderFormModal = ({
           ? values.plannedDate.format("YYYY-MM-DD")
           : undefined,
         ...(!isEdit
-          ? {
-              qrSource: hasReusable ? values.qrSource : "NEW",
-              orderPrefix: values.orderPrefix.trim().toUpperCase(),
-            }
+          ? { qrSource: hasReusable ? values.qrSource : "NEW" }
           : {}),
       };
 
@@ -206,20 +202,6 @@ const ProductionOrderFormModal = ({
         form={form}
         layout="vertical"
       >
-        {!isEdit && (
-          <Form.Item
-            label="Order Number Prefix"
-            name="orderPrefix"
-            normalize={(value) => value.toUpperCase()}
-            rules={[
-              { required: true, message: "Order prefix is required" },
-              { pattern: /^[A-Za-z]{1,10}$/, message: "Enter 1 to 10 letters (A-Z)" },
-            ]}
-            extra="Example: PN creates PNYYYYMMDD001. The date and next number are added automatically."
-          >
-            <Input placeholder="PN" maxLength={10} />
-          </Form.Item>
-        )}
         <div style={{ display: "flex", gap: 16 }}>
           <Form.Item
             label="Product"
