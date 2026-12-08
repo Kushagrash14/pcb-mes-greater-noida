@@ -230,7 +230,6 @@ export const validateProductionOrderSequence = async (
         AND poi.serial_no = ?
         AND po.factory_id = ?
         AND po.product_id = ?
-        AND po.line_id = ?
 
       LIMIT 1
       `,
@@ -239,7 +238,6 @@ export const validateProductionOrderSequence = async (
         resolvedProductQr,
         factoryId,
         productId,
-        lineId,
       ]
     );
   } else {
@@ -270,7 +268,6 @@ export const validateProductionOrderSequence = async (
       WHERE poi.serial_no = ?
         AND po.factory_id = ?
         AND po.product_id = ?
-        AND po.line_id = ?
 
       ORDER BY
         CASE WHEN po.status = 'RUNNING' THEN 0 ELSE 1 END,
@@ -282,7 +279,6 @@ export const validateProductionOrderSequence = async (
         resolvedProductQr,
         factoryId,
         productId,
-        lineId,
       ]
     );
   }
@@ -379,7 +375,7 @@ export const validateProductionOrderSequence = async (
       AND stage_id = ?
     LIMIT 1
     `,
-    [item.product_id, item.line_id, stageId]
+    [item.product_id, lineId, stageId]
   );
 
 
@@ -437,7 +433,7 @@ export const validateProductionOrderSequence = async (
     order_no: item.order_no,
     factory_id: item.factory_id,
     product_id: item.product_id,
-    line_id: item.line_id,
+    line_id: lineId,
     target_qty: item.target_qty,
     sequence_mode: item.sequence_mode,
     status: item.order_status,
@@ -512,7 +508,7 @@ export const validateProductionOrderSequence = async (
       AND sequence_no = ?
     LIMIT 1
     `,
-    [item.product_id, item.line_id, previousSequence]
+    [item.product_id, lineId, previousSequence]
   );
 
 
@@ -543,7 +539,7 @@ export const validateProductionOrderSequence = async (
         AND scan_mode = 'CUSTOMER_BINDING'
       LIMIT 1
       `,
-      [item.product_id, item.line_id]
+      [item.product_id, lineId]
     );
 
     const bindingSequence = bindingStageRows.length
