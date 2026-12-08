@@ -412,17 +412,11 @@ export const validateProductionOrderSequence = async (
     [item.production_order_id, stageId]
   );
 
-  if (!productionStageRows.length) {
-    return {
-      ok: false,
-      errorType: "STAGE_NOT_IN_PRODUCTION_ORDER",
-      message:
-        "This stage is not configured for the production order.",
-      productionOrderId: item.production_order_id,
-    };
-  }
-
-  const productionOrderStage = productionStageRows[0];
+  // Production orders can span multiple production lines. Their stage
+  // snapshot may only include the line selected when the order was created;
+  // validate the active station against the current line's product flow above.
+  // Keep the PO stage optional because scan handlers update it only when present.
+  const productionOrderStage = productionStageRows[0] || null;
 
   // ============================================================
   // 9. Production Order object
