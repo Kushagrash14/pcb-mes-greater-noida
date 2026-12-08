@@ -12,7 +12,7 @@ const { Text } = Typography;
 export default function ErrorPopup({ popup }) {
   if (!popup) return null;
 
-  const isDanger = popup.type === "MISSING" || popup.type === "ERROR";
+  const isDanger = ["DUPLICATE", "MISSING", "ERROR"].includes(popup.type);
 
   return (
     <div
