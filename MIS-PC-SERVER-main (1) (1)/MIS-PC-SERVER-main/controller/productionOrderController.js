@@ -614,20 +614,6 @@ export const createProductionOrder = async (req, res) => {
       throw new Error("Production serial rule is invalid");
     }
 
-    // The first Fixed Text / Prefix segment defines the product's prefix.
-    // Do not take a caller-supplied prefix or use a hardcoded fallback.
-    const orderPrefix = rule[0]?.type === "STATIC"
-      ? String(rule[0].value ?? "")
-      : "";
-
-    if (!orderPrefix.trim() || orderPrefix.length > 30) {
-      const error = new Error(
-        "Set a Fixed Text / Prefix of 1 to 30 characters as the first segment in this product's Production Serial Rule."
-      );
-      error.status = 400;
-      throw error;
-    }
-
     // ============================================================
     // FIND SERIAL SEGMENT
     // ============================================================
@@ -676,43 +662,35 @@ export const createProductionOrder = async (req, res) => {
     });
 
     // ============================================================
-    // GENERATE PRODUCTION ORDER NUMBER
+    // USE THE FIRST ALLOCATED SERIAL AS THE PRODUCTION ORDER NUMBER
     // ============================================================
 
-    const today = new Date();
+    // Allocation already applies every configured rule segment, the planned
+    // date and the product/line serial counter. Reuse that exact identity.
+    const orderNo = selectedQr[0].serial_no;
 
-    const year = today.getFullYear();
-    const month = String(today.getMonth() + 1).padStart(2, "0");
-    const day = String(today.getDate()).padStart(2, "0");
-
-    const datePrefix = `${orderPrefix}${year}${month}${day}`;
-
-    const [orderRows] = await connection.query(
-      `
-      SELECT order_no
-      FROM production_orders
-      WHERE LEFT(order_no, CHAR_LENGTH(?)) = ?
-      ORDER BY id DESC
-      LIMIT 1
-      FOR UPDATE
-      `,
-      [datePrefix, datePrefix]
-    );
-
-    let orderNumber = 1;
-
-    if (orderRows.length) {
-      const lastOrderNo = String(orderRows[0].order_no || "");
-
-      const suffix = lastOrderNo.slice(datePrefix.length);
-      const lastNumber = parseInt(suffix, 10);
-
-      if (Number.isInteger(lastNumber)) {
-        orderNumber = lastNumber + 1;
-      }
+    if (!orderNo || Array.from(orderNo).length > 50) {
+      const error = new Error(
+        "The generated serial must contain 1 to 50 characters to be used as the order number. Check the product's Production Serial Rule."
+      );
+      error.status = 400;
+      throw error;
     }
 
-    const orderNo = `${datePrefix}${String(orderNumber).padStart(3, "0")}`;
+    // Order numbers are globally unique, even when different lines can
+    // allocate the same PCB serial. Never silently change the rule output.
+    const [orderRows] = await connection.query(
+      `SELECT id FROM production_orders WHERE order_no = ? LIMIT 1 FOR UPDATE`,
+      [orderNo]
+    );
+
+    if (orderRows.length) {
+      const error = new Error(
+        `Order number "${orderNo}" already exists. Check the product's Production Serial Rule; order numbers must be unique across all lines.`
+      );
+      error.status = 409;
+      throw error;
+    }
 
     // ============================================================
     // LEGACY SERIAL SNAPSHOT
