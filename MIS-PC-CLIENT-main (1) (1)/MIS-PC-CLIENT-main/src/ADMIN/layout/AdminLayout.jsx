@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import Sidebar from "./Sidebar";
 import Navbar from "./Navbar";
-import { useAuth } from "../../Authentication/context/AuthContext";
+import useAuth from "../../Authentication/context/useAuth";
 
 const { Sider, Header, Content } = Layout;
 
@@ -31,7 +31,7 @@ const AdminLayout = () => {
       await logout();
       message.success("Logged out successfully");
       navigate("/login"); // adjust to your actual login route
-    } catch (err) {
+    } catch {
       message.error("Something went wrong while logging out");
     }
   };

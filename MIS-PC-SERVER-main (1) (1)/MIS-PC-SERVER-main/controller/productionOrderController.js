@@ -1,4 +1,5 @@
 import { pool } from "../DB/config/mysql.config.js";
+import { randomUUID } from "node:crypto";
 
 
 const REUSABLE_ITEMS_SQL = `
@@ -14,6 +15,7 @@ const REUSABLE_ITEMS_SQL = `
     AND po.product_id = ?
     AND po.line_id = ?
     AND poi.status = 'ACTIVE'
+    AND poi.reassigned_to_order_id IS NULL
     AND NOT EXISTS (
       SELECT 1 FROM scan_history sh
       WHERE sh.scanned_value = poi.serial_no
@@ -206,61 +208,52 @@ const allocateProductionSerials = async ({
   let attempts = 0;
 
   while (allocated.length < quantity && attempts < maxSerial) {
-    const serialNo = buildProductionSerial({
-      rule,
-      product,
-      serial: candidate,
-      date,
-    });
+    const batch = [];
+    const batchSerials = new Set();
 
-    if (!allocatedSet.has(serialNo)) {
-      
-      const [existingRows] = await connection.query(
-        `
-        SELECT 1
-        FROM production_order_items poi
-        INNER JOIN production_orders po
-          ON po.id = poi.production_order_id
-        WHERE po.product_id = ?
-          AND po.line_id = ?
-          AND (? IS NULL OR po.id <> ?)
-          AND poi.serial_no = ?
-        LIMIT 1
-        `,
-        [
-          productId,
-          lineId,
-          excludeOrderId,
-          excludeOrderId,
-          serialNo,
-        ]
-      );
+    while (batch.length < 250 && attempts < maxSerial) {
+      const serialValue = candidate;
+      const serialNo = buildProductionSerial({ rule, product, serial: serialValue, date });
 
-
-      const [productionRows] = await connection.query(
-        `
-        SELECT 1
-        FROM production
-        WHERE product_id = ?
-          AND line_id = ?
-          AND serial_no = ?
-        LIMIT 1
-        `,
-        [productId, lineId, serialNo]
-      );
-
-      if (!existingRows.length && !productionRows.length) {
-        allocated.push({
-          serial_no: serialNo,
-          serial_value: candidate,
-        });
-
-        allocatedSet.add(serialNo);
+      if (!allocatedSet.has(serialNo) && !batchSerials.has(serialNo)) {
+        batch.push({ serial_no: serialNo, serial_value: serialValue });
+        batchSerials.add(serialNo);
       }
+
+      candidate = candidate >= maxSerial ? 1 : candidate + 1;
+      attempts += 1;
     }
 
-    candidate = candidate >= maxSerial ? 1 : candidate + 1;
-    attempts += 1;
+    if (!batch.length) continue;
+
+    const serialNos = batch.map((item) => item.serial_no);
+    const [existingRows] = await connection.query(
+      `SELECT poi.serial_no
+       FROM production_order_items poi
+       INNER JOIN production_orders po ON po.id = poi.production_order_id
+       WHERE po.product_id = ?
+         AND po.line_id = ?
+         AND (? IS NULL OR po.id <> ?)
+         AND poi.serial_no IN (?)`,
+      [productId, lineId, excludeOrderId, excludeOrderId, serialNos]
+    );
+    const [productionRows] = await connection.query(
+      `SELECT serial_no FROM production
+       WHERE product_id = ? AND line_id = ? AND serial_no IN (?)`,
+      [productId, lineId, serialNos]
+    );
+    const occupied = new Set([
+      ...existingRows.map((row) => row.serial_no),
+      ...productionRows.map((row) => row.serial_no),
+    ]);
+
+    for (const item of batch) {
+      if (allocated.length >= quantity) break;
+      if (occupied.has(item.serial_no)) continue;
+
+      allocated.push(item);
+      allocatedSet.add(item.serial_no);
+    }
   }
 
   if (allocated.length !== quantity) {
@@ -333,32 +326,11 @@ export const getReusableQr = async (req, res) => {
       if (row.serial_no > group.to) group.to = row.serial_no;
     }
 
-    // Fresh QR identities that can still go to this line
-    const [freshRows] = await pool.query(
-      `
-      SELECT COUNT(*) AS count
-      FROM production_qr_codes q
-      WHERE q.product_id = ?
-        AND q.status IN ('GENERATED', 'PRINTED')
-        AND NOT EXISTS (
-          SELECT 1
-          FROM production_order_items poi
-          INNER JOIN production_orders po
-            ON po.id = poi.production_order_id
-          WHERE po.line_id = ?
-            AND po.product_id = ?
-            AND poi.serial_no = q.qr_data
-        )
-      `,
-      [productId, lineId, productId]
-    );
-
     return res.status(200).json({
       success: true,
       data: {
         availableCount: rows.length,
         groups: Array.from(groupMap.values()),
-        freshAvailable: Number(freshRows[0].count),
       },
     });
   } catch (error) {
@@ -374,9 +346,11 @@ export const createProductionOrder = async (req, res) => {
     const {
       productId,
       lineId,
+      lineIds = [],
       targetQty,
       sequenceMode = "NON_SEQUENTIAL",
       plannedDate,
+      qrSource = "NEW",
     } = req.body;
 
     // ============================================================
@@ -392,13 +366,28 @@ export const createProductionOrder = async (req, res) => {
       [req.user?.id || null]
     );
 
-    if (!userRows.length || !userRows[0].factory_id) {
+    if (!userRows.length) {
       return res.status(400).json({
-        message: "User is not assigned to a factory",
+        message: "User session is no longer valid",
       });
     }
 
-    const factoryId = userRows[0].factory_id;
+    let factoryId = userRows[0].factory_id;
+    if (req.user.role === "SYSTEM_ADMIN") {
+      if (!lineId) {
+        return res.status(400).json({ message: "Production line is required" });
+      }
+      const [selectedLineRows] = await connection.query(
+        "SELECT factory_id FROM production_lines WHERE id = ? AND is_active = 1 LIMIT 1",
+        [lineId]
+      );
+      if (!selectedLineRows.length) {
+        return res.status(400).json({ message: "Production line not found or inactive" });
+      }
+      factoryId = selectedLineRows[0].factory_id;
+    } else if (!factoryId) {
+      return res.status(400).json({ message: "User is not assigned to a factory" });
+    }
 
     // ============================================================
     // BASIC VALIDATION
@@ -534,9 +523,26 @@ export const createProductionOrder = async (req, res) => {
     // GET PRODUCT STAGE FLOW
     // ============================================================
 
+    const routeLineIds = [
+      Number(lineId),
+      ...Array.from(new Set((Array.isArray(lineIds) ? lineIds : []).map(Number)))
+        .filter((id) => id && Number(id) !== Number(lineId)),
+    ];
+
+    const [routeLineRows] = await connection.query(
+      `SELECT id FROM production_lines
+       WHERE id IN (?) AND factory_id = ? AND is_active = 1`,
+      [routeLineIds, factoryId]
+    );
+
+    if (routeLineRows.length !== routeLineIds.length) {
+      throw new Error("One or more selected route lines are inactive or outside this factory");
+    }
+
     const [stageFlowRows] = await connection.query(
       `
       SELECT
+        psf.line_id,
         psf.stage_id,
         psf.sequence_no
       FROM product_stage_flow psf
@@ -544,13 +550,26 @@ export const createProductionOrder = async (req, res) => {
         ON s.id = psf.stage_id
       AND s.line_id = psf.line_id
       WHERE psf.product_id = ?
-        AND psf.line_id = ?
+        AND psf.line_id IN (?)
         AND s.factory_id = ?
         AND s.is_active = 1
-      ORDER BY psf.sequence_no ASC
       `,
-      [productId, lineId, factoryId]
+      [productId, routeLineIds, factoryId]
     );
+
+    const linePosition = new Map(routeLineIds.map((id, index) => [id, index]));
+    stageFlowRows.sort((a, b) =>
+      linePosition.get(Number(a.line_id)) - linePosition.get(Number(b.line_id)) ||
+      Number(a.sequence_no) - Number(b.sequence_no)
+    );
+
+    const configuredRouteLines = new Set(stageFlowRows.map((stage) => Number(stage.line_id)));
+    const missingRouteLines = routeLineIds.filter((id) => !configuredRouteLines.has(id));
+    if (missingRouteLines.length) {
+      throw new Error(
+        `No stage flow is configured for selected production line(s): ${missingRouteLines.join(", ")}`
+      );
+    }
 
     if (!stageFlowRows.length) {
       throw new Error(
@@ -650,16 +669,49 @@ export const createProductionOrder = async (req, res) => {
     const effectivePlannedDate = plannedDate ||
       `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 
-    const selectedQr = await allocateProductionSerials({
-      connection,
-      product,
-      productId: Number(productId),
-      lineId: Number(lineId),
-      rule,
-      serialWidth,
-      quantity,
-      plannedDate: effectivePlannedDate,
-    });
+    let selectedQr;
+    const reusedItemIds = [];
+
+    if (qrSource === "CANCELLED") {
+      const [reusableRows] = await connection.query(
+        `${REUSABLE_ITEMS_SQL}
+         ORDER BY po.id ASC, poi.id ASC
+         LIMIT ?
+         FOR UPDATE`,
+        [productId, lineId, quantity]
+      );
+
+      if (reusableRows.length !== quantity) {
+        throw httpError(
+          409,
+          `Only ${reusableRows.length} unused QR code(s) remain in cancelled orders; ${quantity} were requested.`
+        );
+      }
+
+      selectedQr = reusableRows.map((row, index) => {
+        reusedItemIds.push(row.id);
+        const suffix = row.serial_no.slice(-serialWidth);
+
+        return {
+          serial_no: row.serial_no,
+          serial_value: /^\\d+$/.test(suffix) ? Number(suffix) : index + 1,
+          reused_item_id: row.id,
+        };
+      });
+    } else if (qrSource === "NEW") {
+      selectedQr = await allocateProductionSerials({
+        connection,
+        product,
+        productId: Number(productId),
+        lineId: Number(lineId),
+        rule,
+        serialWidth,
+        quantity,
+        plannedDate: effectivePlannedDate,
+      });
+    } else {
+      throw httpError(400, "qrSource must be NEW or CANCELLED");
+    }
 
     // ============================================================
     // USE THE FIRST ALLOCATED SERIAL AS THE PRODUCTION ORDER NUMBER
@@ -667,7 +719,9 @@ export const createProductionOrder = async (req, res) => {
 
     // Allocation already applies every configured rule segment, the planned
     // date and the product/line serial counter. Reuse that exact identity.
-    const orderNo = selectedQr[0].serial_no;
+    const orderNo = qrSource === "CANCELLED"
+      ? `REUSE-${Date.now()}-${randomUUID().slice(0, 8)}`
+      : selectedQr[0].serial_no;
 
     if (!orderNo || Array.from(orderNo).length > 50) {
       const error = new Error(
@@ -722,6 +776,7 @@ export const createProductionOrder = async (req, res) => {
         factory_id,
         product_id,
         line_id,
+        route_configured,
         target_qty,
         serial_prefix,
         serial_start,
@@ -732,7 +787,7 @@ export const createProductionOrder = async (req, res) => {
         planned_date,
         created_by
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PLANNED', ?, ?)
+      VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, 'PLANNED', ?, ?)
       `,
       [
         orderNo,
@@ -779,14 +834,28 @@ export const createProductionOrder = async (req, res) => {
       [itemValues]
     );
 
+    if (reusedItemIds.length) {
+      const [reassignment] = await connection.query(
+        `UPDATE production_order_items
+         SET reassigned_to_order_id = ?
+         WHERE id IN (?)
+           AND reassigned_to_order_id IS NULL`,
+        [productionOrderId, reusedItemIds]
+      );
+
+      if (reassignment.affectedRows !== reusedItemIds.length) {
+        throw httpError(409, "Some cancelled-order QR codes were claimed by another order. Please retry.");
+      }
+    }
+
     // ============================================================
     // CREATE PRODUCTION ORDER STAGES
     // ============================================================
 
-    const stageValues = stageFlowRows.map((stage) => [
+    const stageValues = stageFlowRows.map((stage, index) => [
       productionOrderId,
       stage.stage_id,
-      stage.sequence_no,
+      index + 1,
       1,
       "PENDING",
     ]);
@@ -1066,13 +1135,18 @@ export const updateProductionOrder = async (req, res) => {
       [req.user?.id || null]
     );
 
-    if (!userRows.length || !userRows[0].factory_id) {
+    if (!userRows.length) {
       return res.status(400).json({
-        message: "User is not assigned to a factory",
+        message: "User session is no longer valid",
       });
     }
 
-    const factoryId = Number(userRows[0].factory_id);
+    const userFactoryId = userRows[0].factory_id
+      ? Number(userRows[0].factory_id)
+      : null;
+    if (req.user.role !== "SYSTEM_ADMIN" && !userFactoryId) {
+      return res.status(400).json({ message: "User is not assigned to a factory" });
+    }
 
     // 3. Lock the existing order
     await connection.beginTransaction();
@@ -1103,7 +1177,11 @@ export const updateProductionOrder = async (req, res) => {
 
     const existingOrder = existingRows[0];
 
-    if (Number(existingOrder.factory_id) !== factoryId) {
+    const factoryId = req.user.role === "SYSTEM_ADMIN"
+      ? Number(existingOrder.factory_id)
+      : userFactoryId;
+
+    if (req.user.role !== "SYSTEM_ADMIN" && Number(existingOrder.factory_id) !== factoryId) {
       throw Object.assign(
         new Error("You cannot edit an order outside your assigned factory"),
         { status: 403 }
@@ -2340,7 +2418,7 @@ export const getMyLineProductionOrders = async (req, res) => {
         p.part_code,
         po.factory_id,
         po.line_id,
-        pl.name AS line_name,
+        (SELECT name FROM production_lines WHERE id = ?) AS line_name,
         po.target_qty,
         COALESCE(sh.achieved_qty, 0) AS achieved_qty,
         GREATEST(
@@ -2352,8 +2430,6 @@ export const getMyLineProductionOrders = async (req, res) => {
       FROM production_orders po
       INNER JOIN products p
         ON p.id = po.product_id
-      LEFT JOIN production_lines pl
-        ON pl.id = po.line_id
       LEFT JOIN (
         SELECT
           production_order_id,
@@ -2366,18 +2442,27 @@ export const getMyLineProductionOrders = async (req, res) => {
       ) sh
         ON sh.production_order_id = po.id
       WHERE po.factory_id = ?
-        AND po.line_id = ?
         AND po.status = 'RUNNING'
         AND p.is_active = 1
         AND EXISTS (
           SELECT 1
-          FROM production_order_stages pos
-          WHERE pos.production_order_id = po.id
-            AND pos.stage_id = ?
+          FROM product_stage_flow psf
+          WHERE psf.product_id = po.product_id
+            AND psf.line_id = ?
+            AND psf.stage_id = ?
+        )
+        AND (
+          COALESCE(po.route_configured, 0) = 0
+          OR EXISTS (
+            SELECT 1
+            FROM production_order_stages pos
+            WHERE pos.production_order_id = po.id
+              AND pos.stage_id = ?
+          )
         )
       ORDER BY po.id DESC
       `,
-      [stage_id, factory_id, line_id, stage_id]
+      [line_id, stage_id, factory_id, line_id, stage_id, stage_id]
     );
 
     return res.status(200).json({

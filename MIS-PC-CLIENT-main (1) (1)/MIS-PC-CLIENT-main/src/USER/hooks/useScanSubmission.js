@@ -15,7 +15,7 @@ import { playAlarm, unlockAudio } from "../../utils/alertSound";
 // plain inputs — this hook only ever reads them, it never needs to reach
 // back into those other hooks, so there's no circular wiring in MIInput.jsx.
 export default function useScanSubmission({
-  user,
+
   form,
   setForm,
   mode,
@@ -35,7 +35,7 @@ export default function useScanSubmission({
   const [lastConfirmed, setLastConfirmed] = useState(-1);
 
   const [groupId, setGroupId] = useState(null);
-  const [serialNo, setSerialNo] = useState(null);
+  const [, setSerialNo] = useState(null);
 
   const [errorMessage, setErrorMessage] = useState(null);
   const [successMessage, setSuccessMessage] = useState(null);
@@ -57,6 +57,7 @@ export default function useScanSubmission({
   const [groupSize, setGroupSize] = useState(null);
   const pendingRef = useRef([]);      // always-current copy, so fast scans never see stale state
   const savingRef = useRef(false);    // blocks scans while a group is being saved
+  const pendingScanIdRef = useRef(0);
 
 
   useEffect(() => {
@@ -125,7 +126,6 @@ export default function useScanSubmission({
     setLastConfirmed(-1);
     setGroupId(null);
     setSerialNo(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [productId, stageFlowRows]);
 
 const showErrorPopup = (popup) => {
@@ -524,7 +524,8 @@ const showErrorPopup = (popup) => {
         return;
       }
 
-      const next = [...current, { code, tempId: `${code}-${Date.now()}` }];
+      pendingScanIdRef.current += 1;
+      const next = [...current, { code, tempId: `${code}-${pendingScanIdRef.current}` }];
       pendingRef.current = next;
       setPendingGroupScans(next);
 
@@ -603,6 +604,7 @@ const showErrorPopup = (popup) => {
     const res = await api.post("/scan-history/create-group", {
       scanned_values: scans.map((s) => s.code),
       product_id: form.productId,
+      production_order_id: form.productionOrderId,
     });
 
     if (!res?.data?.success) {

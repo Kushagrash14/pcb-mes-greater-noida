@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from "react";
+import  { useState, useMemo, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Form,
@@ -315,10 +315,7 @@ export default function PackagingRuleManager() {
     [allStages]
   );
 
-  const templateMap = useMemo(
-    () => Object.fromEntries(labelTemplates.map((t) => [t.id, t.name])),
-    [labelTemplates]
-  );
+
 
   // ---- mutations ----
   const saveMutation = useMutation({
@@ -511,7 +508,7 @@ const toggleWorkerStatus = async (worker) => {
   try {
     await api.patch(
       `/packaging-config/${selectedWorkerRule.id}/workers/${worker.id}`,
-      { is_active: !Boolean(Number(worker.is_active)) }
+      { is_active: Number(worker.is_active) !== 1 }
     );
 
     message.success("Worker status updated");
@@ -641,7 +638,7 @@ const toggleWorkerStatus = async (worker) => {
         rowKey="id"
       />
 
-      
+
       <Modal
         title={`Manage Workers${selectedWorkerRule ? ` — Rule ${selectedWorkerRule.id}` : ""}`}
         open={workerModalOpen}
@@ -895,7 +892,7 @@ const toggleWorkerStatus = async (worker) => {
             </Card>
           </Form.Item>
 
-          
+
 
           <Form.Item name="is_active" label="Active" valuePropName="checked">
             <Switch />

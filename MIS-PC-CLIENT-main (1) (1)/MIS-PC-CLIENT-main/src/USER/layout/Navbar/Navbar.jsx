@@ -1,23 +1,18 @@
-import React from "react";
-import { Layout, Input, Badge, Avatar, Dropdown, Space, Typography, Divider, message } from "antd";
+import { Layout, Dropdown, Space, Typography, Divider, message } from "antd";
 import {
-  MenuUnfoldOutlined,
-  MenuFoldOutlined,
-  SearchOutlined,
-  BellOutlined,
   UserOutlined,
   LogoutOutlined,
   SettingOutlined,
 } from "@ant-design/icons";
 import { useNavigate } from "react-router-dom"; // adjust if you use a different router
-import { useAuth } from "../../../Authentication/context/AuthContext";
+import useAuth from "../../../Authentication/context/useAuth";
 
 const { Header } = Layout;
 const { Text, Title } = Typography;
 
 const LOGO_URL = "https://cms-complaint-avidence.s3.eu-north-1.amazonaws.com/pg-logo-Photoroom.png";
 
-export default function Navbar({ collapsed, setCollapsed, userName = "User" }) {
+export default function Navbar({ userName = "User" }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
 
@@ -29,7 +24,7 @@ export default function Navbar({ collapsed, setCollapsed, userName = "User" }) {
       await logout();
       message.success("Logged out successfully");
       navigate("/login"); // adjust to your actual login route
-    } catch (err) {
+    } catch {
       message.error("Something went wrong while logging out");
     }
   };

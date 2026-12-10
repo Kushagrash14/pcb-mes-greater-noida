@@ -13,21 +13,24 @@ import {
   deleteProductionOrder,
   getMyLineProductionOrders,
 } from "../controller/productionOrderController.js";
+import { requireRoles, verifyToken } from "../middleWare/auth.middleware.js";
 const router = e.Router();
 
-router.post("/create", createProductionOrder);
+const orderManagers = [verifyToken, requireRoles("SYSTEM_ADMIN", "ADMIN")];
 
-router.get("/all", getProductionOrders);
-router.get("/my-line", getMyLineProductionOrders);
-router.get("/reusable-qr", getReusableQr);   // before "/:id"
-router.get("/:id", getProductionOrderById);
-router.put("/:id/update", updateProductionOrder);
-router.patch("/:id/cancel", cancelProductionOrder);
-router.patch("/:id/start", startProductionOrder);
-router.patch("/:id/pause", pauseProductionOrder);
-router.patch("/:id/resume", resumeProductionOrder);
-router.delete("/:id", deleteProductionOrder);
-router.get("/:id/items", getProductionOrderItems);
+router.post("/create", ...orderManagers, createProductionOrder);
+
+router.get("/all", ...orderManagers, getProductionOrders);
+router.get("/my-line", verifyToken, getMyLineProductionOrders);
+router.get("/reusable-qr", ...orderManagers, getReusableQr);   // before "/:id"
+router.get("/:id", ...orderManagers, getProductionOrderById);
+router.put("/:id/update", ...orderManagers, updateProductionOrder);
+router.patch("/:id/cancel", ...orderManagers, cancelProductionOrder);
+router.patch("/:id/start", ...orderManagers, startProductionOrder);
+router.patch("/:id/pause", ...orderManagers, pauseProductionOrder);
+router.patch("/:id/resume", ...orderManagers, resumeProductionOrder);
+router.delete("/:id", ...orderManagers, deleteProductionOrder);
+router.get("/:id/items", ...orderManagers, getProductionOrderItems);
 
 
 

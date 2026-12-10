@@ -23,6 +23,14 @@ export const saveICTResult = async (req, res) => {
             machineCode,
         } = req.body;
 
+        const connectorResultKey = req.get("Idempotency-Key") || null;
+        if (connectorResultKey && !/^[a-f0-9]{64}$/i.test(connectorResultKey)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid machine result idempotency key",
+            });
+        }
+
         
 
         const cleanResult = normalizeResult(result);
@@ -51,8 +59,11 @@ export const saveICTResult = async (req, res) => {
         
 
         const [resultRows] = await pool.query(
-            "INSERT INTO ict_results (serial_no, program, result, machine_name, machine_code) VALUES (?, ?, ?, ?, ?)",
-            [serialNo, program, cleanResult, machineName, machineCode]
+            `INSERT INTO ict_results
+              (serial_no, program, result, machine_name, machine_code, connector_result_key)
+             VALUES (?, ?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)`,
+            [serialNo, program, cleanResult, machineName, machineCode, connectorResultKey]
         );
         
 

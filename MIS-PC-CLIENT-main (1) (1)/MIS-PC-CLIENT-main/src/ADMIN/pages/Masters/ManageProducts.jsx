@@ -73,11 +73,7 @@ const ManageProducts = () => {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
-  useEffect(() => {
-    loadInitialData();
-  }, []);
-
-  const loadInitialData = async () => {
+  async function loadInitialData() {
     try {
       setLoading(true);
       setCategoriesLoading(true);
@@ -103,6 +99,10 @@ const ManageProducts = () => {
       setCategoriesLoading(false);
     }
   };
+
+  useEffect(() => {
+    loadInitialData();
+  }, []);
 
   const filteredData = products.filter((item) => {
     const query = search.toLowerCase();

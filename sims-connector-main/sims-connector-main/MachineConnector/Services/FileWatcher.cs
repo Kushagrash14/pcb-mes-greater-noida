@@ -10,6 +10,7 @@ public class FileWatcher : IDisposable
     private readonly ILogger<FileWatcher> _logger;
 
     private readonly ConcurrentDictionary<string, byte> processingFiles = new();
+    private readonly ConcurrentDictionary<string, byte> pendingFileEvents = new();
 
     private FileSystemWatcher? watcher;
 
@@ -72,8 +73,10 @@ public class FileWatcher : IDisposable
     {
         if (!processingFiles.TryAdd(e.FullPath, 0))
         {
-            _logger.LogDebug("Duplicate file event ignored: {FilePath}", e.FullPath);
-
+            // The active FCT reader may already have consumed its last read;
+            // replay one coalesced event after it exits so the final append is
+            // not stranded without another filesystem notification.
+            pendingFileEvents[e.FullPath] = 0;
             return;
         }
 
@@ -100,6 +103,11 @@ public class FileWatcher : IDisposable
         finally
         {
             processingFiles.TryRemove(e.FullPath, out _);
+
+            if (pendingFileEvents.TryRemove(e.FullPath, out _) && File.Exists(e.FullPath))
+            {
+                _ = HandleFileEvent(e, isNewFile: false);
+            }
         }
     }
 

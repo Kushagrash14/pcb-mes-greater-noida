@@ -2,7 +2,6 @@
 import qz from "qz-tray";
 import api from "../services/API/api";
 
-let connected = false;
 let configuredOnce = false;
 
 function configureSecurity() {
@@ -43,9 +42,6 @@ export function ensureQzConnected() {
 
   connectPromise = qz.websocket
     .connect()
-    .then(() => {
-      connected = true;
-    })
     .finally(() => {
       connectPromise = null;
     });
@@ -63,7 +59,7 @@ export async function printRawZpl(printerName, zpl) {
     // This removes character mismatches like hyphens, spaces, or casing
     finalPrinterName = await qz.printers.find(printerName);
     console.log("🎯 Exact printer matched by system:", finalPrinterName);
-  } catch (findError) {
+  } catch {
     console.warn(`Could not find exact match for '${printerName}', falling back to default string.`);
   }
 

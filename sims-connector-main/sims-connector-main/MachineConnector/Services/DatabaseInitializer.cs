@@ -32,6 +32,11 @@ public static class DatabaseInitializer
         command.CommandText = sql;
         command.ExecuteNonQuery();
 
+        using var recoveryCommand = connection.CreateCommand();
+        recoveryCommand.CommandText =
+            "UPDATE fct_result_queue SET status = 'PENDING' WHERE status = 'PROCESSING'";
+        recoveryCommand.ExecuteNonQuery();
+
         Console.WriteLine($"SQLite initialized: {DatabasePath}");
     }
 

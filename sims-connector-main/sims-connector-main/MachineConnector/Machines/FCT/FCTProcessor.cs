@@ -7,14 +7,31 @@ public class FCTProcessor
 {
     private readonly FCTTailReader _reader = new();
     private readonly FCTParser _parser = new();
+    private readonly FctResultQueueStore _resultQueue;
 
     private const int RetryIntervalMs = 500;
     private const int InactivityTimeoutMs = 5000;
     private const int MaxProcessingTimeMs = 30000;
 
-    public void Initialize(string filePath, bool skipExisting)
+    public FCTProcessor(FctResultQueueStore resultQueue)
     {
-        _reader.Initialize(filePath, skipExisting);
+        _resultQueue = resultQueue;
+    }
+
+    public void Initialize(string filePath, long offset, string buffer)
+    {
+        _reader.Initialize(filePath, offset, buffer);
+    }
+
+    public (long Offset, string Buffer)? GetCursor(string filePath)
+    {
+        return _resultQueue.GetCursor(filePath);
+    }
+
+    public void PersistCursor(string filePath)
+    {
+        var cursor = _reader.GetCursor(filePath);
+        _resultQueue.PersistBatch(filePath, cursor.Offset, cursor.Buffer, Array.Empty<MachineResult>());
     }
 
     public bool IsInitialized(string filePath)
@@ -66,7 +83,7 @@ public class FCTProcessor
                 // ---------------------------------------------
                 List<string> records = _reader.Read(filePath);
 
-                bool processedAnyRecord = false;
+                var results = new List<MachineResult>();
 
                 foreach (string record in records)
                 {
@@ -78,20 +95,47 @@ public class FCTProcessor
                     }
 
                     result.MachineName = ConfigService.Settings.Machine.Name;
-
+                    result.MachineCode = ConfigService.Settings.Machine.MachineCode;
                     result.StationCode = ConfigService.Settings.Machine.StationCode;
+                    result.LineCode = ConfigService.Settings.Machine.LineCode;
+                    results.Add(result);
+                }
 
-                    result.LineCode =ConfigService.Settings.Machine.LineCode;
+                var cursor = _reader.GetCursor(filePath);
+                if (_reader.CursorDirty || results.Count > 0)
+                {
+                    _resultQueue.PersistBatch(filePath, cursor.Offset, cursor.Buffer, results);
+                }
 
-                    await ApiService.SendMachineResult(result);
+                foreach (var result in results)
+                {
+                    var resultKey = FctResultQueueStore.GetResultKey(result);
+                    if (!_resultQueue.TryClaim(result, ConfigService.Settings.Api.MaxRetryCount))
+                    {
+                        continue;
+                    }
 
-                    processedAnyRecord = true;
+                    try
+                    {
+                        if (await ApiService.SendMachineResult(result, resultKey))
+                        {
+                            _resultQueue.MarkUploaded(resultKey);
+                        }
+                        else
+                        {
+                            _resultQueue.MarkFailed(resultKey, "MES rejected or could not receive the FCT result.");
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        _resultQueue.MarkFailed(resultKey, ex.Message);
+                    }
                 }
 
                 // ---------------------------------------------
-                // Result found and sent
+                // Result is durable in SQLite before any upload attempt.
                 // ---------------------------------------------
-                if (processedAnyRecord)
+                if (results.Count > 0)
                 {
                     return;
                 }

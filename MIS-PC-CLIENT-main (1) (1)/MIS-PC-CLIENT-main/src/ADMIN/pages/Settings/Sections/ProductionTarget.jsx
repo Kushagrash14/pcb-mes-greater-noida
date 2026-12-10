@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import  { useState, useEffect, useCallback } from "react";
 import {
   Card,
   Form,
@@ -14,7 +14,7 @@ import {
 } from "antd";
 import { PlusOutlined, DeleteOutlined, EditOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
-import { useAuth } from "../../../../Authentication/context/AuthContext";
+import useAuth from "../../../../Authentication/context/useAuth";
 import api from "../../../../services/API/api";
 
 const { Title } = Typography;
@@ -78,7 +78,7 @@ export default function ProductionTarget() {
         },
       });
       setTargets(res?.data?.data || res?.data || []);
-    } catch (err) {
+    } catch {
       message.error("Failed to load targets");
     } finally {
       setLoadingTargets(false);

@@ -47,7 +47,7 @@ export default function useStageFlow({ productId, user }) {
           ) || null;
 
         setStageFlow(matched);
-      } catch (err) {
+      } catch {
         setStageFlowRows([]);
         setStageFlow(null);
 

@@ -67,11 +67,7 @@ const ScanStage = () => {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
-  useEffect(() => {
-    loadInitialData();
-  }, []);
-
-  const loadInitialData = async () => {
+  async function loadInitialData() {
     try {
       setLoading(true);
       setOptionsLoading(true);
@@ -115,6 +111,10 @@ const ScanStage = () => {
       setOptionsLoading(false);
     }
   };
+
+  useEffect(() => {
+    loadInitialData();
+  }, []);
 
   const filteredData = scanFields.filter((item) => {
     const query = search.toLowerCase();

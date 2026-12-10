@@ -1,4 +1,4 @@
-import React from "react";
+import "react";
 import { Typography } from "antd";
 import { CloseCircleFilled } from "@ant-design/icons";
 

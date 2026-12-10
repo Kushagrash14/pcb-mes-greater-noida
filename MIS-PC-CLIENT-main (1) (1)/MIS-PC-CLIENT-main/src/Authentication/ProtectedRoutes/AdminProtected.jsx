@@ -12,9 +12,9 @@
 //   - Logged in but NOT an admin     -> redirect to /user/dashboard
 //   - Logged in AND admin            -> render the nested route (<Outlet />)
 // -------------------------------------------------------------
-import React from "react";
+import "react";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
-import { useAuth } from "../context/AuthContext"; // adjust path if your folder depth differs
+import useAuth from "../context/useAuth"; // adjust path if your folder depth differs
 
 const ADMIN_ROLE = ["SYSTEM_ADMIN", "ADMIN"]; // change if your backend uses a different role string
 

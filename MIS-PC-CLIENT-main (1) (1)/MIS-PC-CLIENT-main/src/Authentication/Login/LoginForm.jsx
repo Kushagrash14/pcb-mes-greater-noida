@@ -1,6 +1,6 @@
-import React, { useState } from "react";
+import  { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useAuth } from "../context/AuthContext"; // adjust path if your folder depth differs
+import useAuth from "../context/useAuth"; // adjust path if your folder depth differs
 
 /**
  * LoginForm.jsx
@@ -13,7 +13,7 @@ import { useAuth } from "../context/AuthContext"; // adjust path if your folder 
  *   - Max length: 20 characters
  *
  * Auth is now handled entirely by AuthContext's login() function
- * (see context/AuthContext.jsx) - it calls the backend via the
+ * (see context/useAuth.jsx) - it calls the backend via the
  * shared `api` axios instance, saves the JWT + user to
  * localStorage, and keeps every future axios call authenticated.
  *

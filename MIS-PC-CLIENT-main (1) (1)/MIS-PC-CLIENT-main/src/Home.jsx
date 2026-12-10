@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import  { useEffect, useState } from "react";
 
 const LOGO_URL =
   "https://cms-complaint-avidence.s3.eu-north-1.amazonaws.com/pg-logo-Photoroom.png";
@@ -16,10 +16,7 @@ const COMPANY = {
   address: "PG Technoplast, Pune, Maharashtra, India",
 };
 
-const NAV = [
-  { label: "Home", href: "/", active: true },
-  { label: "Dashboard", href: DASHBOARD_PATH },
-];
+
 
 const TRUST = [
   { title: "Live Line Data", sub: "UPDATED EVERY SCAN" },

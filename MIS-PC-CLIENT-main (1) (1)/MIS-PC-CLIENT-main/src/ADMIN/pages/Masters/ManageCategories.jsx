@@ -44,11 +44,7 @@ const ManageCategories = () => {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
-  useEffect(() => {
-    fetchCategories();
-  }, []);
-
-  const fetchCategories = async () => {
+  async function fetchCategories() {
     try {
       setLoading(true);
       const res = await api.get("/categories/all");
@@ -61,6 +57,10 @@ const ManageCategories = () => {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    fetchCategories();
+  }, []);
 
   const filteredData = categories.filter((item) => {
     const matchesSearch =

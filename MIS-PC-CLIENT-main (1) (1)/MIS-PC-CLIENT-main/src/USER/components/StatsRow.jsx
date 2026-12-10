@@ -1,4 +1,4 @@
-import React from "react";
+import "react";
 import { Row, Col, Typography } from "antd";
 import { PieChart, Pie, Cell, ResponsiveContainer } from "recharts";
 

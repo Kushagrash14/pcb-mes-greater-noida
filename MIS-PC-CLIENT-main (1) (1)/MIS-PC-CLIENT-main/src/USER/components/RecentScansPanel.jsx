@@ -11,7 +11,7 @@ import {
   Alert,
   message,
 } from "antd";
-import {  } from "@ant-design/icons";
+import { CopyOutlined } from "@ant-design/icons";
 import api from "../../services/API/api"; 
 import { DoubleRightOutlined, InboxOutlined, LockOutlined} from "@ant-design/icons"
 import formatScanTime from "../../helpers/formatScanTime.js"; 
@@ -25,8 +25,32 @@ export default function RecentScansPanel({
   printerName,
   onCheckPrinter,
   isPackagingStage,
-  onPackLooseBox,
 }) { 
+
+  const copyScannedCode = async (value) => {
+    const code = String(value ?? "");
+    if (!code) return;
+
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(code);
+      } else {
+        const input = document.createElement("textarea");
+        input.value = code;
+        input.setAttribute("readonly", "");
+        input.style.position = "fixed";
+        input.style.opacity = "0";
+        document.body.appendChild(input);
+        input.select();
+        const copied = document.execCommand("copy");
+        document.body.removeChild(input);
+        if (!copied) throw new Error("Clipboard copy was unavailable");
+      }
+      message.success("Serial copied");
+    } catch {
+      message.error("Could not copy serial");
+    }
+  };
 
   const [partialModalOpen, setPartialModalOpen] = useState(false);
 const [partialBoxes, setPartialBoxes] = useState([]);
@@ -268,9 +292,19 @@ const submitPartialClosure = async () => {
                 </Text>
               )}
             </div>
-            <Text type="secondary" style={{ fontSize: 11, flexShrink: 0, marginLeft: 8 }}>
-              {s?.scanned_at ? formatScanTime(s.scanned_at) : ""}
-            </Text>
+            <Space size={4} style={{ flexShrink: 0, marginLeft: 8 }}>
+              <Text type="secondary" style={{ fontSize: 11 }}>
+                {s?.scanned_at ? formatScanTime(s.scanned_at) : ""}
+              </Text>
+              <Button
+                type="text"
+                size="small"
+                aria-label={`Copy serial ${s?.scanned_value ?? ""}`}
+                title="Copy serial"
+                icon={<CopyOutlined />}
+                onClick={() => copyScannedCode(s?.scanned_value)}
+              />
+            </Space>
           </div>
         ))}
 

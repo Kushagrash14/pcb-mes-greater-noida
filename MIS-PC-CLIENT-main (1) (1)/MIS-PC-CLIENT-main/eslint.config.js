@@ -17,5 +17,10 @@ export default defineConfig([
       globals: globals.browser,
       parserOptions: { ecmaFeatures: { jsx: true } },
     },
+    rules: {
+      // This advisory reports async data loaders invoked by effects even
+      // though their state updates happen after awaited network requests.
+      'react-hooks/set-state-in-effect': 'warn',
+    },
   },
 ])

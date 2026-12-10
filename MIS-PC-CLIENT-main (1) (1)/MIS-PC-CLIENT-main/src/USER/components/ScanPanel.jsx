@@ -1,16 +1,11 @@
 import { useState } from "react";
-import {
-  Card, Select, Input, Typography,
-  Button, Modal, Form, Alert, Space, message
-} from "antd";
-import { LockOutlined, InboxOutlined, QrcodeOutlined, ScanOutlined } from "@ant-design/icons";
-import api from "../../services/API/api";
+import { Card, Select, Input, Typography } from "antd";
+import { QrcodeOutlined, ScanOutlined } from "@ant-design/icons";
 
 import { SCAN_MODES } from "../constants/scanModes";
 import GroupCreatePanel from "./GroupCreatePanel";
 import CustomerBindingPanel from "./CustomerBindingPanel";
 import PrinterStatusButton from "./PrinterStatusButton";
-import ReprintLabelButton from "./ReprintLabelButton";
 
 const { Text } = Typography;
 
@@ -59,96 +54,10 @@ export default function ScanPanel({
   printerVerified,
   onVerified,
   onTestPrint,
-  printStageId,
-  onCheckPrinter,
-
-  isPackagingStage,
 }) {
   const scanMode = stageFlow?.scan_mode;
   const [wipFocused, setWipFocused] = useState(false);
   const wipReady = !!form.productId && mode === "view" && !form.wipBarCode;
-
-  const [partialModalOpen, setPartialModalOpen] = useState(false);
-  const [partialBoxes, setPartialBoxes] = useState([]);
-  const [partialLoading, setPartialLoading] = useState(false);
-  const [partialSubmitting, setPartialSubmitting] = useState(false);
-  const [selectedBoxId, setSelectedBoxId] = useState(undefined);
-  const [workerUsername, setWorkerUsername] = useState("");
-  const [workerPassword, setWorkerPassword] = useState("");
-  const [closureReason, setClosureReason] = useState("");
-
-  const loadPartialBoxes = async () => {
-    if (!form.productId || !printStageId) return;
-
-    setPartialLoading(true);
-    try {
-      const res = await api.get("/scan-history/open-partial-boxes", {
-        params: {
-          product_id: form.productId,
-          stage_id: printStageId,
-        },
-      });
-
-      const rows = res?.data?.data ?? [];
-      setPartialBoxes(rows);
-
-      if (!rows.some((box) => Number(box.box_id) === Number(selectedBoxId))) {
-        setSelectedBoxId(undefined);
-      }
-    } catch (error) {
-      message.error(
-        error?.response?.data?.message || "Failed to load open boxes"
-      );
-    } finally {
-      setPartialLoading(false);
-    }
-  };
-
-  const openPartialBoxModal = async () => {
-    setPartialModalOpen(true);
-    await loadPartialBoxes();
-  };
-
-  const submitPartialClosure = async () => {
-    if (!selectedBoxId || !workerUsername.trim() ||
-        !workerPassword || !closureReason.trim()) {
-      message.warning("Select a box and enter worker credentials and reason");
-      return;
-    }
-
-    setPartialSubmitting(true);
-    try {
-      const res = await api.post("/scan-history/close-partial-box", {
-        box_id: selectedBoxId,
-        username: workerUsername.trim(),
-        password: workerPassword,
-        reason: closureReason.trim(),
-      });
-
-      const closedBox = res?.data?.data;
-
-      message.success(
-        `Box ${closedBox?.box_code} closed. Print job queued.`
-      );
-
-      setPartialBoxes((previous) =>
-        previous.filter((box) => Number(box.box_id) !== Number(selectedBoxId))
-      );
-      setSelectedBoxId(undefined);
-      setWorkerPassword("");
-      setClosureReason("");
-      setPartialModalOpen(false);
-    } catch (error) {
-      message.error(
-        error?.response?.data?.message || "Failed to close partial box"
-      );
-    } finally {
-      setPartialSubmitting(false);
-    }
-  };
-
-
-
 
   return (
     <Card

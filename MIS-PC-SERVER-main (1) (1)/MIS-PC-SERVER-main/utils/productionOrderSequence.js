@@ -218,6 +218,7 @@ export const validateProductionOrderSequence = async (
         po.sequence_mode,
         po.status AS order_status,
         po.target_qty,
+        po.route_configured,
         po.serial_start,
         po.serial_end
 
@@ -257,6 +258,7 @@ export const validateProductionOrderSequence = async (
         po.sequence_mode,
         po.status AS order_status,
         po.target_qty,
+        po.route_configured,
         po.serial_start,
         po.serial_end
 
@@ -412,11 +414,105 @@ export const validateProductionOrderSequence = async (
     [item.production_order_id, stageId]
   );
 
-  // Production orders can span multiple production lines. Their stage
-  // snapshot may only include the line selected when the order was created;
-  // validate the active station against the current line's product flow above.
-  // Keep the PO stage optional because scan handlers update it only when present.
+  // Existing orders created before route selection may not have this stage in
+  // their snapshot. New orders store every selected line's stages in route order.
   const productionOrderStage = productionStageRows[0] || null;
+  if (Number(item.route_configured) === 1 && !productionOrderStage) {
+    return {
+      ok: false,
+      errorType: "STAGE_NOT_IN_PRODUCTION_ORDER",
+      message: "This stage is not included in the production route selected by the admin.",
+      productionOrderId: item.production_order_id,
+    };
+  }
+
+  // Enforce the admin-selected route across line boundaries, serial by serial.
+  // The per-line sequence check below still validates order within a line.
+  if (productionOrderStage) {
+    const [previousOrderStageRows] = await conn.query(
+      `
+      SELECT
+        pos.stage_id,
+        pos.sequence_order,
+        psf.scan_mode
+      FROM production_order_stages pos
+      JOIN product_stage_flow psf
+        ON psf.product_id = ?
+       AND psf.stage_id = pos.stage_id
+      WHERE pos.production_order_id = ?
+        AND pos.sequence_order < ?
+        AND psf.is_external_dependency = 0
+      ORDER BY pos.sequence_order DESC
+      LIMIT 1
+      `,
+      [item.product_id, item.production_order_id, productionOrderStage.sequence_order]
+    );
+
+    if (previousOrderStageRows.length) {
+      const previousOrderStage = previousOrderStageRows[0];
+      const [bindingOrderRows] = await conn.query(
+        `
+        SELECT pos.sequence_order
+        FROM production_order_stages pos
+        JOIN product_stage_flow psf
+          ON psf.product_id = ?
+         AND psf.stage_id = pos.stage_id
+        WHERE pos.production_order_id = ?
+          AND psf.scan_mode = 'CUSTOMER_BINDING'
+        ORDER BY pos.sequence_order ASC
+        LIMIT 1
+        `,
+        [item.product_id, item.production_order_id]
+      );
+
+      const bindingOrder = Number(bindingOrderRows[0]?.sequence_order || 0);
+      const previousStageIsCustomerBinding =
+        previousOrderStage.scan_mode === "CUSTOMER_BINDING";
+      const previousStageUsesCustomerQr =
+        !previousStageIsCustomerBinding &&
+        bindingOrder > 0 &&
+        bindingOrder < Number(previousOrderStage.sequence_order);
+
+      let previousRouteScanValue = resolvedProductQr;
+      if (previousStageUsesCustomerQr) {
+        if (!resolvedCustomerQr) {
+          return {
+            ok: false,
+            errorType: "CUSTOMER_QR_REQUIRED",
+            message: "Customer QR is required because this product has passed its Customer Binding stage.",
+          };
+        }
+        previousRouteScanValue = resolvedCustomerQr;
+      }
+
+      const [previousOrderScanRows] = await conn.query(
+        `
+        SELECT id
+        FROM scan_history
+        WHERE production_order_id = ?
+          AND stage_id = ?
+          AND scanned_value = ?
+          AND status = 'SUCCESS'
+        ORDER BY id DESC
+        LIMIT 1
+        `,
+        [item.production_order_id, previousOrderStage.stage_id, previousRouteScanValue]
+      );
+
+      if (!previousOrderScanRows.length) {
+        return {
+          ok: false,
+          errorType: "PREVIOUS_STAGE_NOT_COMPLETED",
+          message: `This item must complete the previous configured production stage (${previousOrderStage.sequence_order}) first.`,
+          productionOrderId: item.production_order_id,
+          expectedSequence: Number(previousOrderStage.sequence_order),
+          expectedSerial: item.serial_no,
+          scannedSerial: normalizedScannedValue,
+          previousStageId: previousOrderStage.stage_id,
+        };
+      }
+    }
+  }
 
   // ============================================================
   // 9. Production Order object
@@ -430,6 +526,7 @@ export const validateProductionOrderSequence = async (
     line_id: lineId,
     target_qty: item.target_qty,
     sequence_mode: item.sequence_mode,
+    route_configured: Number(item.route_configured) === 1,
     status: item.order_status,
     serial_start: item.serial_start,
     serial_end: item.serial_end,

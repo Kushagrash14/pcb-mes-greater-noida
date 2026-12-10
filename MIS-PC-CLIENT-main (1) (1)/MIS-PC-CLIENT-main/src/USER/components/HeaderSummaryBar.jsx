@@ -1,4 +1,4 @@
-import React from "react";
+import "react";
 import { Tag, Divider } from "antd";
 
 // Mirrors the header line in the approved layout. Everything else that used

@@ -27,15 +27,9 @@ export default function useProductionForm({ user }) {
     setForm((f) => ({ ...f, [key]: value }));
   };
 
-  const generateUniqueIdPlanNo = () => {
-    const today = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-    const currentTimeInMs = Date.now().toString().slice(-6);
-    const productId = form.productId || "UNKNOWN";
-    const productFirst3 = form.productName ? form.productName.slice(0, 3).toUpperCase() : "UNK";
-    return `${productFirst3}-${today}-${productId}-${currentTimeInMs}`;
-  };
 
-  
+
+
 const handleErpSelect = (productId, products) => {
   const selectedProduct = products.find(
     (p) => Number(p.id) === Number(productId)
@@ -65,7 +59,7 @@ const handleErpSelect = (productId, products) => {
 };
 
 const handleOrderSelect = (orderId, orders) => {
-  
+
   const order = orders.find(
     (item) => Number(item.production_order_id) === Number(orderId)
   );

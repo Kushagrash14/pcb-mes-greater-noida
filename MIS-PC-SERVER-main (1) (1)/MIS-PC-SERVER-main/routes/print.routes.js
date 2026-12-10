@@ -6,6 +6,7 @@ import fs from "fs";
 import path from "path";
 
 import { updatePrintJobStatus, getBoxPrintJobZpl, getStagePrintConfig, getRecentBoxPrintJobs } from "../controller/print.controller.js";
+import { verifyToken } from "../middleWare/auth.middleware.js";
 
 const router = Router();
 
@@ -26,12 +27,16 @@ try {
   console.warn("⚠️ QZ Tray certificates not loaded:", e.message);
 }
 
-router.patch("/box-print-jobs/:id", updatePrintJobStatus);
-router.get("/box-print-jobs/:id/zpl", getBoxPrintJobZpl);
-
 router.get("/cert", (req, res) => {
   return res.type("text/plain").send(publicCert);
 });
+
+// QZ needs the public certificate before it can establish a signed session.
+// All actions that use server privileges require an authenticated MES user.
+router.use(verifyToken);
+
+router.patch("/box-print-jobs/:id", updatePrintJobStatus);
+router.get("/box-print-jobs/:id/zpl", getBoxPrintJobZpl);
 
 router.post("/sign", (req, res) => {
   try {

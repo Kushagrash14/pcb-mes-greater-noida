@@ -60,11 +60,7 @@ const ManageFields = () => {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
-  useEffect(() => {
-    loadInitialData();
-  }, []);
-
-  const loadInitialData = async () => {
+  async function loadInitialData() {
     try {
       setLoading(true);
       setProductsLoading(true);
@@ -89,6 +85,10 @@ const ManageFields = () => {
       setProductsLoading(false);
     }
   };
+
+  useEffect(() => {
+    loadInitialData();
+  }, []);
 
   const filteredData = fields.filter((item) => {
     const query = search.toLowerCase();

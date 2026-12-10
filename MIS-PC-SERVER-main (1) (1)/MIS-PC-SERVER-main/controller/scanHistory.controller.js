@@ -2,6 +2,48 @@ import { pool } from "../DB/config/mysql.config.js";
 import { processPackagingScan } from "../service/scan-history-services/processPackagingScan.servic.js";
 import {validateProductionOrderSequence} from "../utils/productionOrderSequence.js";
 
+// A production order can run across the route configured when an admin creates
+// it. Keep it running until every stage in that order's route reaches target.
+async function hasOrderCompletedAllProductStages(conn, productionOrderId, productId, routeConfigured, targetQty) {
+  const target = Number(targetQty || 0);
+  if (!target) return false;
+
+  const [orderStageRows] = routeConfigured
+    ? await conn.query(
+        `
+        SELECT DISTINCT pos.stage_id
+        FROM production_order_stages pos
+        JOIN product_stage_flow psf
+          ON psf.product_id = ?
+         AND psf.stage_id = pos.stage_id
+        WHERE pos.production_order_id = ?
+          AND psf.is_external_dependency = 0
+        `,
+        [productId, productionOrderId]
+      )
+    : await conn.query(
+        `SELECT DISTINCT stage_id
+         FROM product_stage_flow
+         WHERE product_id = ? AND is_external_dependency = 0`,
+        [productId]
+      );
+  if (!orderStageRows.length) return false;
+
+  const [completedRows] = await conn.query(
+    `
+    SELECT stage_id
+    FROM scan_history
+    WHERE production_order_id = ?
+      AND status = 'SUCCESS'
+    GROUP BY stage_id
+    HAVING COUNT(DISTINCT scanned_value) >= ?
+    `,
+    [productionOrderId, target]
+  );
+  const completedStageIds = new Set(completedRows.map((row) => Number(row.stage_id)));
+  return orderStageRows.every((row) => completedStageIds.has(Number(row.stage_id)));
+}
+
 
 
 // ---- shared sequence/duplicate validation, extracted from your original code ----
@@ -221,6 +263,13 @@ const resolveCustomerQr = async (conn, customerQr) => {
 // Do not confuse with production order sequence validation wich is use to validate product srialise seuence, which is a separate check
 const validateScanSequence = async (conn,{ scanned_value, stage_id, product_id, line_id, currentSeq, stage_name = null }) => {
 
+  // Serialize scans for the same physical product. The second scanner waits
+  // here, then the locking duplicate read below sees the first commit.
+  await conn.query(
+    `SELECT id FROM production_order_items WHERE serial_no = ? FOR UPDATE`,
+    [scanned_value]
+  );
+
   // ============================================================
   // 1. Get last successful PHYSICAL MES stage ON THIS LINE
   //
@@ -255,6 +304,7 @@ const validateScanSequence = async (conn,{ scanned_value, stage_id, product_id, 
       AND line_id = ?
       AND status = 'SUCCESS'
     LIMIT 1
+    FOR UPDATE
     `,
     [
       scanned_value,
@@ -614,10 +664,13 @@ const handleSingleScan = async (conn, res, ctx) => {
 
     let productionCompleted = false;
 
-    if (
-      targetQty > 0 &&
-      stageAchievedQty >= targetQty
-    ) {
+    if (await hasOrderCompletedAllProductStages(
+      conn,
+      productionOrder.id,
+      product_id,
+      productionOrder.route_configured,
+      targetQty
+    )) {
 
       await conn.query(
         `
@@ -1048,10 +1101,13 @@ const handleGroupCreate = async (conn, res, ctx) => {
 
     let productionCompleted = false;
 
-    if (
-      targetQty > 0 &&
-      stageAchievedQty >= targetQty
-    ) {
+    if (await hasOrderCompletedAllProductStages(
+      conn,
+      productionOrder.id,
+      product_id,
+      productionOrder.route_configured,
+      targetQty
+    )) {
 
       await conn.query(
         `
@@ -1722,10 +1778,13 @@ const handleGroupScan = async (conn, res, ctx) => {
 
       let productionCompleted = false;
 
-      if (
-        targetQty > 0 &&
-        stageAchievedQty >= targetQty
-      ) {
+      if (await hasOrderCompletedAllProductStages(
+        conn,
+        productionOrder.id,
+        product_id,
+        productionOrder.route_configured,
+        targetQty
+      )) {
 
         await conn.query(
           `
@@ -1981,6 +2040,7 @@ const handleCustomerBinding = async (conn, res, ctx) => {
     );
 
     if (!customerQrRows.length) {
+      await conn.rollback();
       return res.status(400).json({
         success: false,
         errorType: "INVALID_CUSTOMER_QR",
@@ -1994,6 +2054,7 @@ const handleCustomerBinding = async (conn, res, ctx) => {
       Number(customerQrRecord.customer_product_id) !==
       Number(productionOrder.product_id)
     ) {
+      await conn.rollback();
       return res.status(409).json({
         success: false,
         errorType: "CUSTOMER_QR_WRONG_PRODUCT",
@@ -2242,10 +2303,13 @@ const handleCustomerBinding = async (conn, res, ctx) => {
 
     let productionCompleted = false;
 
-    if (
-      targetQty > 0 &&
-      stageAchievedQty >= targetQty
-    ) {
+    if (await hasOrderCompletedAllProductStages(
+      conn,
+      productionOrder.id,
+      product_id,
+      productionOrder.route_configured,
+      targetQty
+    )) {
       await conn.query(
         `
         UPDATE production_orders
@@ -2383,7 +2447,7 @@ export const submitScan = async (req, res) => {
   const conn = await pool.getConnection();
 
   try {
-    const { scanned_value, customer_qr, product_id } = req.body;
+    const { scanned_value, customer_qr, product_id, production_order_id } = req.body;
     const userId = req?.user?.id;
 
     let productionSerial = scanned_value;
@@ -2559,7 +2623,41 @@ export const submitScan = async (req, res) => {
     //                          to the Product QR
     // ============================================================
 
-    const isAfterCustomerBinding = bindingSequence !== null && Number(currentSeq) > bindingSequence;
+    let isAfterCustomerBinding = bindingSequence !== null && Number(currentSeq) > bindingSequence;
+
+    // Use the order's saved global route to decide whether this line's stage
+    // is before or after Customer Binding. Binding may be configured on a
+    // different production line from the current station.
+    if (production_order_id) {
+      const [currentRouteStageRows] = await conn.query(
+        `SELECT sequence_order
+         FROM production_order_stages
+         WHERE production_order_id = ? AND stage_id = ?
+         LIMIT 1`,
+        [production_order_id, stage_id]
+      );
+      const [bindingRouteStageRows] = await conn.query(
+        `
+        SELECT pos.sequence_order
+        FROM production_order_stages pos
+        JOIN product_stage_flow psf
+          ON psf.product_id = ?
+         AND psf.stage_id = pos.stage_id
+        WHERE pos.production_order_id = ?
+          AND psf.scan_mode = 'CUSTOMER_BINDING'
+        ORDER BY pos.sequence_order ASC
+        LIMIT 1
+        `,
+        [product_id, production_order_id]
+      );
+
+      if (currentRouteStageRows.length) {
+        const bindingRouteSequence = Number(bindingRouteStageRows[0]?.sequence_order || 0);
+        isAfterCustomerBinding =
+          bindingRouteSequence > 0 &&
+          bindingRouteSequence < Number(currentRouteStageRows[0].sequence_order);
+      }
+    }
 
     if (isAfterCustomerBinding) {
       // ----------------------------------------------------------
@@ -2650,7 +2748,7 @@ export const submitScan = async (req, res) => {
       customer_binding_id: customerBinding?.binding_id || null,
 
       // For Customer QR scans this comes directly from the binding.
-      production_order_id: customerBinding?.production_order_id || null,
+      production_order_id: customerBinding?.production_order_id || production_order_id || null,
       isCustomerQrScan,
       product_id: resolvedProductId,
 
@@ -2769,7 +2867,7 @@ export const createGroup = async (req, res) => {
   const conn = await pool.getConnection();
 
   try {
-    const { scanned_values, product_id } = req.body;
+    const { scanned_values, product_id, production_order_id } = req.body;
     const userId = req?.user?.id;
 
     if (!Array.isArray(scanned_values) || !scanned_values.length)
@@ -2827,6 +2925,7 @@ export const createGroup = async (req, res) => {
         lineId: line_id,
         stageId: stage_id,
         scannedValue: scanned_value,
+        productionOrderId: production_order_id || null,
       });
 
       if (!productionValidation.ok) {
@@ -2887,6 +2986,29 @@ export const createGroup = async (req, res) => {
     await conn.beginTransaction();
 
     try {
+      // Recheck while holding the item row locks. The first validation above
+      // provides quick feedback; this transactional pass closes the race with
+      // another station submitting the same serial at the same time.
+      for (const item of productionItems) {
+        const duplicateCheck = await validateScanSequence(conn, {
+          scanned_value: item.scanned_value,
+          stage_id,
+          product_id,
+          line_id,
+          currentSeq,
+          stage_name: flowRows[0]?.stage_name || null,
+        });
+
+        if (!duplicateCheck.ok) {
+          await conn.rollback();
+          return res.status(409).json({
+            success: false,
+            errorType: duplicateCheck.errorType,
+            message: duplicateCheck.message,
+          });
+        }
+      }
+
       const group_code = `GRP-${stage_id}-${Date.now()}`;
 
       const [groupResult] = await conn.query(

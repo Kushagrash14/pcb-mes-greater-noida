@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Button,
   Card,
@@ -17,7 +17,6 @@ import {
 import {
   MenuFoldOutlined,
   MenuUnfoldOutlined,
-  PlusOutlined,
   QrcodeOutlined,
   DeleteOutlined,
   SaveOutlined,
@@ -34,7 +33,7 @@ import { QRCodeCanvas } from "qrcode.react";
 import api from "../../../../services/API/api";
 import { printZpl } from "../../../../utils/qzPrint";
 
-const { Text, Title } = Typography;
+const { Text } = Typography;
 
 const TEMPLATE_TYPES = [
   { label: "PRODUCT QR", value: "PRODUCT_QR" },
@@ -115,6 +114,59 @@ const DATE_FORMATS = [
 
 const createId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
+const normalizeElements = (elements, fields = []) => {
+  if (!Array.isArray(elements)) return [];
+
+  return elements.map((element) => {
+    if (!element || typeof element !== "object") return element;
+
+    if (element.type === "text") {
+      return {
+        ...element,
+        source: element.source || "manual",
+        text: element.source === "manual" ? String(element.text || "Edit Text") : element.text || "",
+        dateFormat: element.dateFormat || "DD/MM/YY",
+      };
+    }
+
+    if (element.type === "line") {
+      return {
+        ...element,
+        direction: element.direction || "horizontal",
+        x: Number(element.x || 0),
+        y: Number(element.y || 0),
+        width: element.direction === "horizontal" ? Number(element.width || 100) : element.width,
+        height: element.direction === "vertical" ? Number(element.height || 100) : element.height,
+        thickness: Number(element.thickness || 2),
+      };
+    }
+
+    if (element.type === "box") {
+      return {
+        ...element,
+        x: Number(element.x || 0),
+        y: Number(element.y || 0),
+        width: Number(element.width || 100),
+        height: Number(element.height || 100),
+        thickness: Number(element.thickness || 2),
+      };
+    }
+
+    if (element.type === "qr") {
+      return {
+        ...element,
+        field: element.field || fields[0]?.value,
+        x: Number(element.x || 0),
+        y: Number(element.y || 0),
+        size: Number(element.size || 90),
+        scale: Number(element.scale || 3),
+      };
+    }
+
+    return element;
+  });
+};
+
 export default function LabelTemplateEditor({templateId = null, onSaved}) {
     const [messageApi, contextHolder] = message.useMessage();
 
@@ -134,7 +186,7 @@ export default function LabelTemplateEditor({templateId = null, onSaved}) {
     // ---------------------------------------------------------
     const [leftCollapsed, setLeftCollapsed] = useState(false);
 
-    const loadSavedTemplates = async () => {
+    const loadSavedTemplates = useCallback(async () => {
         try {
             setLoadingTemplates(true);
             const res = await api.get("/label-templates?active=true");
@@ -144,72 +196,11 @@ export default function LabelTemplateEditor({templateId = null, onSaved}) {
         } finally {
             setLoadingTemplates(false);
         }
-    };
+    }, [messageApi]);
 
     useEffect(() => {
         loadSavedTemplates();
-    }, []);
-
-    const normalizeElements = (elements) => {
-    if (!Array.isArray(elements)) return [];
-
-    return elements.map((element) => {
-      if (!element || typeof element !== "object") {
-        return element;
-      }
-
-      if (element.type === "text") {
-        return {
-          ...element,
-          source: element.source || "manual",
-          text: element.source === "manual"? String(element.text || "Edit Text") : element.text || "",
-          dateFormat: element.dateFormat || "DD/MM/YY",
-        };
-      }
-
-      if (element.type === "line") {
-        return {
-          ...element,
-          direction: element.direction || "horizontal",
-          x: Number(element.x || 0),
-          y: Number(element.y || 0),
-          width:
-            element.direction === "horizontal"
-              ? Number(element.width || 100)
-              : element.width,
-          height:
-            element.direction === "vertical"
-              ? Number(element.height || 100)
-              : element.height,
-          thickness: Number(element.thickness || 2),
-        };
-      }
-
-      if (element.type === "box") {
-        return {
-          ...element,
-          x: Number(element.x || 0),
-          y: Number(element.y || 0),
-          width: Number(element.width || 100),
-          height: Number(element.height || 100),
-          thickness: Number(element.thickness || 2),
-        };
-      }
-
-      if (element.type === "qr") {
-        return {
-          ...element,
-          field: element.field || fields[0]?.value,
-          x: Number(element.x || 0),
-          y: Number(element.y || 0),
-          size: Number(element.size || 90),
-          scale: Number(element.scale || 3),
-        };
-      }
-
-      return element;
-    });
-  };
+    }, [loadSavedTemplates]);
 
     const handleLoadTemplate = async () => {
         if (!selectedTemplateId) {
@@ -230,7 +221,7 @@ export default function LabelTemplateEditor({templateId = null, onSaved}) {
 
             setTemplate({
             ...saved,
-            elements: normalizeElements(elements),
+            elements: normalizeElements(elements, FIELD_OPTIONS[saved.template_type] || []),
             });
 
             setSelectedId(null);
@@ -254,7 +245,7 @@ export default function LabelTemplateEditor({templateId = null, onSaved}) {
   });
 
   const [selectedId, setSelectedId] = useState(null);
-  const [sampleData, setSampleData] = useState(DEFAULT_SAMPLE_DATA);
+  const [sampleData] = useState(DEFAULT_SAMPLE_DATA);
   const fields = FIELD_OPTIONS[template.template_type] || [];
 
   const selectedElement = useMemo(() =>template.elements.find((element) => 
@@ -285,7 +276,7 @@ export default function LabelTemplateEditor({templateId = null, onSaved}) {
         typeof saved.elements === "string"? JSON.parse(saved.elements) : saved.elements || [];
         setTemplate({
         ...saved,
-        elements: normalizeElements(elements),
+        elements: normalizeElements(elements, FIELD_OPTIONS[saved.template_type] || []),
         });
       } catch (error) {
         messageApi.error(error?.response?.data?.message || "Failed to load template");
@@ -295,7 +286,7 @@ export default function LabelTemplateEditor({templateId = null, onSaved}) {
     };
 
     loadTemplate();
-  }, [templateId]);
+  }, [templateId, messageApi]);
 
   // ---------------------------------------------------------
   // Load printers
@@ -307,13 +298,13 @@ export default function LabelTemplateEditor({templateId = null, onSaved}) {
         const res = await api.get("/printers");
 
         setPrinters(res.data || []);
-      } catch (error) {
+      } catch {
         messageApi.error("Failed to load printers");
       }
     };
 
     loadPrinters();
-  }, []);
+  }, [messageApi]);
 
   const updateTemplate = (changes) => {
     setTemplate((prev) => ({
@@ -1323,7 +1314,9 @@ const addBox = () => {
                             "linear-gradient(#eee 1px, transparent 1px), linear-gradient(90deg, #eee 1px, transparent 1px)",
                           backgroundSize: `${10 * scale}px ${10 * scale}px`,
                         }}
-                        onPointerDown={(event) => setSelectedId(event, element)}
+                        onPointerDown={(event) => {
+                          if (event.target === event.currentTarget) setSelectedId(null);
+                        }}
                       >
                         {template.elements.map((element) => {
                           const selected = element.id === selectedId;

@@ -35,7 +35,6 @@ export default function GenerateQrBatchModal({ open, rule, onClose, onGenerated 
   const [generating, setGenerating] = useState(false);
   const [printProgress, setPrintProgress] = useState(null); // { sent, total }
   const cancelRequestedRef = useRef(false);
-  const [printing, setPrinting] = useState(false);
 
   useEffect(() => {
     if (!open || !rule) return;

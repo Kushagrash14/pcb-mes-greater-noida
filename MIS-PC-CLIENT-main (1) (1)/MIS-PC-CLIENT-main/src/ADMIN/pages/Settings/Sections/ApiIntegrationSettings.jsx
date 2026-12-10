@@ -52,11 +52,7 @@ const ApiIntegrationSettings = () => {
   const [search, setSearch] = useState("");
   const [payloadTarget, setPayloadTarget] = useState(null);
 
-  useEffect(() => {
-    loadResults();
-  }, []);
-
-  const loadResults = async () => {
+  async function loadResults() {
     try {
       setLoading(true);
       const res = await api.get("/external-results/all");
@@ -68,6 +64,10 @@ const ApiIntegrationSettings = () => {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    loadResults();
+  }, []);
 
   const filteredData = results.filter((item) => {
     const query = search.toLowerCase();

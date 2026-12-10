@@ -1,7 +1,7 @@
 import { useState } from "react";
 import QualityActionsDrawer from "../components/QualityActionsDrawer";
 import { Row, Col } from "antd";
-import { useAuth } from "../../Authentication/context/AuthContext"; // adjust path if your folder depth differs
+import useAuth from "../../Authentication/context/useAuth"; // adjust path if your folder depth differs
 
 import GlobalStyles from "../components/GlobalStyles";
 import ErrorPopup from "../components/ErrorPopup";

@@ -25,7 +25,7 @@ import {
 import { Dropdown, message } from "antd";
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { useAuth } from "../../Authentication/context/AuthContext";
+import useAuth from "../../Authentication/context/useAuth";
 
 /* ---------------- Route map ----------------
    crumbs = [section?, page]   icon / c = shown on the current-page chip
@@ -67,7 +67,7 @@ const resolveRoute = (pathname) => {
   };
 };
 
-const ACCENT = "#0891B2";
+
 const TEXT_STRONG = "#0F172A";
 const MUTED = "#94A3B8";
 
@@ -91,7 +91,7 @@ const Navbar = ({ collapsed, toggleSidebar }) => {
       await logout();
       message.success("Logged out successfully");
       navigate("/login"); // adjust to your actual login route
-    } catch (err) {
+    } catch {
       message.error("Something went wrong while logging out");
     }
   };

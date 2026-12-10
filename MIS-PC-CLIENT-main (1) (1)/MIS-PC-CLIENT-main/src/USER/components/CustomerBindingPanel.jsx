@@ -1,4 +1,4 @@
-import React from "react";
+import "react";
 import { Button, Space, Tag, Typography } from "antd";
 import { CheckCircleFilled } from "@ant-design/icons";
 

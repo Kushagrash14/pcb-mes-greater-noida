@@ -10,8 +10,19 @@ public class FCTTailReader
 
     private const string Separator ="----------------Info-----------------";
 
+    public bool CursorDirty { get; private set; }
+
+    public (long Offset, string Buffer) GetCursor(string filePath)
+    {
+        return (
+            _offsets.TryGetValue(filePath, out var offset) ? offset : 0,
+            _buffers.TryGetValue(filePath, out var buffer) ? buffer.ToString() : ""
+        );
+    }
+
     public List<string> Read(string filePath)
     {
+        CursorDirty = false;
         var records = new List<string>();
 
         if (!_offsets.TryGetValue(filePath, out long lastPosition))
@@ -22,6 +33,7 @@ public class FCTTailReader
 
         try
         {
+            var oldCursor = GetCursor(filePath);
             using var stream = new FileStream(
                 filePath,
                 FileMode.Open,
@@ -62,7 +74,10 @@ public class FCTTailReader
             _offsets[filePath] = stream.Position;
 
             if (string.IsNullOrWhiteSpace(newText))
+            {
+                CursorDirty = oldCursor.Offset != stream.Position;
                 return records;
+            }
 
             Console.WriteLine("========= NEW DATA =========");
             Console.WriteLine(newText);
@@ -146,6 +161,9 @@ public class FCTTailReader
             // Preserve incomplete record
             bufferBuilder.Clear();
             bufferBuilder.Append(buffer);
+
+            var newCursor = GetCursor(filePath);
+            CursorDirty = oldCursor.Offset != newCursor.Offset || oldCursor.Buffer != newCursor.Buffer;
         }
         catch (IOException)
         {
@@ -161,21 +179,28 @@ public class FCTTailReader
         try
         {
             using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-
-            _offsets[filePath] = skipExisting? stream.Length : 0;
-
-            _buffers[filePath] = new StringBuilder();
-
-            // Detect and store encoding once
-            Encoding encoding = DetectEncoding(filePath);
-
-            _encodings[filePath] = encoding;
-
-            Console.WriteLine($"Encoding detected: {encoding.EncodingName}");
+            Initialize(filePath, skipExisting ? stream.Length : 0, "");
         }
         catch (IOException)
         {
             // File may still be locked temporarily
+        }
+    }
+
+    public void Initialize(string filePath, long offset, string buffer)
+    {
+        try
+        {
+            using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            _offsets[filePath] = offset;
+            _buffers[filePath] = new StringBuilder(buffer ?? "");
+            var encoding = DetectEncoding(filePath);
+            _encodings[filePath] = encoding;
+            Console.WriteLine($"Encoding detected: {encoding.EncodingName}");
+        }
+        catch (IOException)
+        {
+            // File may still be locked temporarily.
         }
     }
 

@@ -1,24 +1,10 @@
 // src/User/layout/Content/Content.jsx
-import React from "react";
-import { Layout, Breadcrumb } from "antd";
-import { Outlet, useLocation, Link } from "react-router-dom";
+import { Layout } from "antd";
+import { Outlet } from "react-router-dom";
 
 const { Content: AntContent } = Layout;
 
-// Turns "/user/workspace/reports" into
-// [ { title: "User" }, { title: "Workspace" }, { title: "Reports" } ]
-function buildBreadcrumb(pathname) {
-  const parts = pathname.split("/").filter(Boolean);
-  return parts.map((part, idx) => ({
-    title: part.charAt(0).toUpperCase() + part.slice(1),
-    path: "/" + parts.slice(0, idx + 1).join("/"),
-  }));
-}
-
 export default function Content() {
-  const location = useLocation();
-  const crumbs = buildBreadcrumb(location.pathname);
-
   return (
     <AntContent
       style={{

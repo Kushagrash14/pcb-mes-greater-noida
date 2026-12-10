@@ -108,7 +108,7 @@ export default function ProductQrPrintModal({
       .finally(() => {
         setLoading(false);
       });
-  }, [open, order?.id]);
+  }, [open, order?.id, order?.printer_id, order?.template_id]);
 
   // ------------------------------------------------------------
   // Production items

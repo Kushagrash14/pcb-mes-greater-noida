@@ -1,8 +1,7 @@
 
-import React, { createContext, useContext, useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import api from "../../services/API/api"; 
-
-const AuthContext = createContext(null);
+import AuthContext from "./authContext";
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
@@ -18,7 +17,7 @@ export function AuthProvider({ children }) {
         if (res.data.success) {
           setUser(res.data.user);
         }
-      } catch (err) {
+      } catch {
         // no valid session cookie - user is simply not logged in, that's fine
         setUser(null);
       } finally {
@@ -58,7 +57,7 @@ export function AuthProvider({ children }) {
     try {
       localStorage.removeItem("token");
       await api.post("/users/logout"); // clears the httpOnly cookie server-side
-    } catch (err) {
+    } catch {
       // even if the request fails, still clear local state below
     }
     setUser(null);
@@ -74,12 +73,4 @@ export function AuthProvider({ children }) {
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
-}
-
-export function useAuth() {
-  const ctx = useContext(AuthContext);
-  if (!ctx) {
-    throw new Error("useAuth() must be used inside an <AuthProvider>");
-  }
-  return ctx;
 }

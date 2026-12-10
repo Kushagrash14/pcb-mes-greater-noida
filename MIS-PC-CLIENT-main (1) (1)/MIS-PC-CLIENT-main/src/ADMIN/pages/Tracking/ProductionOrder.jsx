@@ -204,7 +204,7 @@ const ProductionOrdersPage = () => {
     try {
       const res = await api.get(LIST_ENDPOINT);
       setOrders(res?.data?.data || res?.data || []);
-    } catch (err) {
+    } catch {
       message.error("Failed to load production orders");
     } finally {
       setLoading(false);
@@ -380,7 +380,7 @@ const ProductionOrdersPage = () => {
         }
       );
       setItemsPage(page);
-    } catch (err) {
+    } catch {
       message.error("Failed to load serials");
     } finally {
       setItemsLoading(false);
@@ -400,7 +400,7 @@ const ProductionOrdersPage = () => {
 
       setViewOrder(res?.data?.data || res?.data || null);
       loadItems(record.id, 1, "ALL", "");
-    } catch (err) {
+    } catch {
       message.error("Failed to load order details");
     } finally {
       setViewLoading(false);

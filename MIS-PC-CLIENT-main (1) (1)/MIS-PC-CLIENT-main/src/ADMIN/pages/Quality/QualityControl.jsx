@@ -13,7 +13,6 @@ import {
   Row,
   Space,
   Spin,
-  Statistic,
   Table,
   Tag,
   Timeline,
@@ -25,7 +24,6 @@ import {
   ShieldCheck,
   RefreshCw,
   Search,
-  Clock3,
   Wrench,
   ClipboardCheck,
   XCircle,
@@ -33,7 +31,6 @@ import {
   CheckCircle2,
   RotateCcw,
   Package,
-  Factory,
 } from "lucide-react";
 
 import api from "../../../services/API/api";
@@ -512,7 +509,7 @@ const QualityControl = () => {
   // Actual response structure: response.data.data
   const production = details.production || {};
   const orderItems = details.production_orders || [];
-  const productions = details.productions || [];
+
   const scans = details.scan_history || [];
   const stageFlow =
   details.failure_summary?.configured_stage_flow ||

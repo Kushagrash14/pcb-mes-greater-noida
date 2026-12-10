@@ -1,5 +1,5 @@
 // src/User/layout/Sidebar/Sidebar.jsx
-import React from "react";
+import "react";
 import { Layout, Menu, Typography } from "antd";
 import {
   DashboardOutlined,

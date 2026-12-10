@@ -50,7 +50,7 @@ const ManageLines = () => {
     loadInitialData();
   }, []);
 
-  const loadInitialData = async () => {
+  async function loadInitialData() {
     try {
       setLoading(true);
       setOptionsLoading(true);

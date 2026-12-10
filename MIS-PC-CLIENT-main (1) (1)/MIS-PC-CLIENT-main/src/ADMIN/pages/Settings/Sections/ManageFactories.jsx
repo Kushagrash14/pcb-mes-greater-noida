@@ -45,7 +45,7 @@ const ManageFactory = () => {
     loadFactories();
   }, []);
 
-  const loadFactories = async () => {
+  async function loadFactories() {
     try {
       setLoading(true);
       const res = await api.get("/factories/all");

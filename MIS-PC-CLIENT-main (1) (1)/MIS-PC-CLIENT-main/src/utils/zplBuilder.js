@@ -4,12 +4,7 @@
 // barcode command. Widths/heights are reasonable label defaults — adjust
 // per your actual label stock size (this assumes a small box label,
 // roughly 2"x1" at 203dpi).
-const BARCODE_ZPL = {
-  CODE128: (data) => `^BY2,3,60\n^FO50,120^BCN,60,Y,N,N\n^FD${data}^FS`,
-  QR: (data) => `^FO50,110^BQN,2,6\n^FDQA,${data}^FS`,
-  EAN13: (data) => `^BY2,3,60\n^FO50,120^BEN,60,Y,N\n^FD${data}^FS`,
-  DATAMATRIX: (data) => `^FO50,110^BXN,6,200\n^FD${data}^FS`,
-};
+
 
 /**
  * Builds a ZPL label string for a packed box.

@@ -1,5 +1,5 @@
 
-import React from "react";
+import "react";
 import { Space, Tag, Typography, Tooltip } from "antd";
 import {
   PlusOutlined,
@@ -83,7 +83,7 @@ const ORDER_STATUS_DEFAULT = {
 };
 
 export default function ActionBar({
-  selected,
+
   selectedOrder,
   mode,
   onNew,

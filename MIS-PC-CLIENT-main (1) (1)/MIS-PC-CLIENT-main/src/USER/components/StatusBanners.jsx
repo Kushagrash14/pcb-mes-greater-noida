@@ -1,4 +1,4 @@
-import React from "react";
+import "react";
 import { Alert, Space, Tag, Typography } from "antd";
 
 const { Text } = Typography;

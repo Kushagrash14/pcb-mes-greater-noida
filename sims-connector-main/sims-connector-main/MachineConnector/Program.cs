@@ -28,9 +28,10 @@ using IHost host = Host.CreateDefaultBuilder(args)
     {
         services.AddSingleton<FileProcessor>();
         services.AddSingleton<FileQueueStore>();
+        services.AddSingleton<FctResultQueueStore>();
 
-        services.AddHostedService<RetryService>();
         services.AddHostedService<ConnectorHost>();
+        services.AddHostedService<RetryService>();
     })
     .Build();
 

@@ -137,7 +137,7 @@ const Reports = () => {
         products: getRows(productsRes),
         orders: getRows(ordersRes),
       });
-    } catch (err) {
+    } catch {
       message.error("Failed to load report filter options");
     }
   };

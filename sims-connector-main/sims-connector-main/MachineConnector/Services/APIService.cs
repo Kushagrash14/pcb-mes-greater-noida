@@ -15,7 +15,7 @@ public static class ApiService
     };
     private static readonly HttpClient client = new HttpClient(handler);
 
-   public static async Task<bool> SendMachineResult(MachineResult result)
+   public static async Task<bool> SendMachineResult(MachineResult result, string? idempotencyKey = null)
     {
         try
         {
@@ -25,10 +25,19 @@ public static class ApiService
             result.StationCode = ConfigService.Settings.Machine.StationCode;
             result.LineCode = ConfigService.Settings.Machine.LineCode;
 
-            var response = await client.PostAsJsonAsync(
-                ConfigService.Settings.Api.Url,
-                result
-            );
+            using var request = new HttpRequestMessage(
+                HttpMethod.Post,
+                ConfigService.Settings.Api.Url)
+            {
+                Content = JsonContent.Create(result),
+            };
+
+            if (!string.IsNullOrWhiteSpace(idempotencyKey))
+            {
+                request.Headers.TryAddWithoutValidation("Idempotency-Key", idempotencyKey);
+            }
+
+            using var response = await client.SendAsync(request);
 
             if (response.IsSuccessStatusCode)
             {

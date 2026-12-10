@@ -1,7 +1,28 @@
+import { useEffect, useRef } from "react";
 import { Modal } from "antd";
 import { AlertTriangle } from "lucide-react";
+import useAuth from "../../../../Authentication/context/useAuth";
 
 const DeleteModal = ({ open, onCancel, onConfirm, itemName, loading }) => {
+  const { user } = useAuth();
+  const deleteStarted = useRef(false);
+  const isSystemAdmin = user?.role === "SYSTEM_ADMIN";
+
+  useEffect(() => {
+    if (!open) {
+      deleteStarted.current = false;
+      return;
+    }
+
+    if (isSystemAdmin && !deleteStarted.current) {
+      deleteStarted.current = true;
+      onConfirm?.();
+    }
+  }, [open, isSystemAdmin, onConfirm]);
+
+  // System admins delete immediately when they click the row's Delete action.
+  if (isSystemAdmin) return null;
+
   return (
     <Modal open={open} onCancel={onCancel} footer={null} centered width={380}>
       <div style={{ textAlign: "center", padding: "8px 4px" }}>

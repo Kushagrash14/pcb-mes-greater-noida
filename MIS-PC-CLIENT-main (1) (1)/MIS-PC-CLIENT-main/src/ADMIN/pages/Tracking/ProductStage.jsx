@@ -221,7 +221,7 @@ const ProductStage = () => {
     (stage) => Number(stage.lineId) === Number(selectedLineId)
   );
 
-  const loadInitialData = async () => {
+  async function loadInitialData() {
     try {
       setLoading(true);
       setOptionsLoading(true);

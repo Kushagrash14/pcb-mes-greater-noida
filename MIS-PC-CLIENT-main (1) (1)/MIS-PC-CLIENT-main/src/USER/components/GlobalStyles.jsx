@@ -1,4 +1,4 @@
-import React from "react";
+import "react";
 
 // All keyframes/animations the old monolithic MIInput used, unchanged.
 export default function GlobalStyles() {

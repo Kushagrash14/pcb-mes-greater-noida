@@ -6,6 +6,7 @@ import api from "../../../services/API/api";
 const CREATE_ENDPOINT = "/production-orders/create";
 const UPDATE_ENDPOINT = (id) => `/production-orders/${id}/update`;
 const LINES_ENDPOINT = "/production-lines/all";
+const PRODUCT_FLOWS_ENDPOINT = "/product-stage-flow/all";
 const REUSABLE_QR_ENDPOINT = "/production-orders/reusable-qr";
 
 const SEQUENCE_MODE_OPTIONS = [
@@ -24,6 +25,7 @@ const ProductionOrderFormModal = ({
   const [form] = Form.useForm();
   const [submitting, setSubmitting] = useState(false);
   const [lines, setLines] = useState([]);
+  const [productFlowLineIds, setProductFlowLineIds] = useState([]);
   const [linesLoading, setLinesLoading] = useState(false);
 
   // Unused QR identities left in cancelled orders (same product + line)
@@ -47,7 +49,7 @@ const ProductionOrderFormModal = ({
       try {
         const res = await api.get(LINES_ENDPOINT);
         setLines(res?.data?.data || res?.data || []);
-      } catch (err) {
+      } catch {
         message.error("Failed to load production lines");
       } finally {
         setLinesLoading(false);
@@ -58,12 +60,42 @@ const ProductionOrderFormModal = ({
   }, [open]);
 
   useEffect(() => {
+    if (!open || !productIdValue) {
+      setProductFlowLineIds([]);
+      return undefined;
+    }
+
+    if (!isEdit) {
+      form.setFieldsValue({ lineId: undefined, routeLineIds: [] });
+    }
+
+    let stale = false;
+    api.get(PRODUCT_FLOWS_ENDPOINT)
+      .then((res) => {
+        if (stale) return;
+        const rows = res?.data?.data || res?.data || [];
+        const ids = [...new Set(
+          rows
+            .filter((flow) => Number(flow.product_id) === Number(productIdValue))
+            .map((flow) => Number(flow.line_id))
+        )];
+        setProductFlowLineIds(ids);
+      })
+      .catch(() => {
+        if (!stale) setProductFlowLineIds([]);
+      });
+
+    return () => { stale = true; };
+  }, [open, isEdit, productIdValue, form]);
+
+  useEffect(() => {
     if (!open) return;
 
     if (isEdit && record) {
       form.setFieldsValue({
         productId: record.product_id,
         lineId: record.line_id,
+        routeLineIds: [record.line_id],
         targetQty: Number(record.target_qty || 0),
         sequenceMode: record.sequence_mode || "NON_SEQUENTIAL",
         plannedDate: record.planned_date
@@ -77,6 +109,7 @@ const ProductionOrderFormModal = ({
       form.setFieldsValue({
         sequenceMode: "NON_SEQUENTIAL",
         plannedDate: dayjs(),
+        routeLineIds: [],
       });
     }
   }, [open, isEdit, record, form]);
@@ -104,7 +137,7 @@ const ProductionOrderFormModal = ({
 
         setReusable(res?.data?.data || null);
         form.setFieldsValue({ qrSource: undefined });
-      } catch (err) {
+      } catch {
         if (!stale) setReusable(null);
       }
     };
@@ -125,6 +158,9 @@ const ProductionOrderFormModal = ({
       const payload = {
         productId: values.productId,
         lineId: values.lineId,
+        lineIds: values.routeLineIds?.length
+          ? values.routeLineIds
+          : [values.lineId],
         targetQty: Number(values.targetQty),
         sequenceMode: values.sequenceMode,
         plannedDate: values.plannedDate
@@ -241,17 +277,62 @@ const ProductionOrderFormModal = ({
             <Select
               placeholder="Select production line"
               loading={linesLoading}
+              disabled={!productIdValue}
               showSearch
               optionFilterProp="label"
-              options={lines.map((line) => ({
+              options={lines.filter((line) => productFlowLineIds.includes(Number(line.id))).map((line) => ({
                 value: line.id,
                 label: line.code
                   ? `${line.name} (${line.code})`
                   : line.name,
               }))}
+              onChange={(nextLineId) => {
+                const selectedLines = form.getFieldValue("routeLineIds") || [];
+                form.setFieldsValue({
+                  routeLineIds: [
+                    nextLineId,
+                    ...selectedLines.filter((id) => Number(id) !== Number(nextLineId)),
+                  ],
+                });
+              }}
             />
           </Form.Item>
         </div>
+
+        {!isEdit && (
+          <Form.Item
+            label="Production Route (line order)"
+            name="routeLineIds"
+            rules={[{ required: true, type: "array", min: 1, message: "Select at least one production line" }]}
+            extra="The selected start line runs first. Add the next lines in the order the product should move through them."
+          >
+            <Select
+              mode="multiple"
+              placeholder="Choose lines in production order"
+              loading={linesLoading}
+              disabled={!productIdValue}
+              showSearch
+              optionFilterProp="label"
+              onChange={(selectedLines) => {
+                const startLineId = form.getFieldValue("lineId");
+                if (!startLineId) {
+                  form.setFieldsValue({ routeLineIds: selectedLines });
+                  return;
+                }
+                form.setFieldsValue({
+                  routeLineIds: [
+                    startLineId,
+                    ...selectedLines.filter((id) => Number(id) !== Number(startLineId)),
+                  ],
+                });
+              }}
+              options={lines.filter((line) => productFlowLineIds.includes(Number(line.id))).map((line) => ({
+                value: line.id,
+                label: line.code ? `${line.name} (${line.code})` : line.name,
+              }))}
+            />
+          </Form.Item>
+        )}
 
         {hasReusable && (
           <div
@@ -309,7 +390,7 @@ const ProductionOrderFormModal = ({
                   </Radio>
 
                   <Radio value="NEW">
-                    Continue with new QR serials ({reusable.freshAvailable} available)
+                    Generate new QR serials from the product serial rule
                   </Radio>
                 </div>
               </Radio.Group>
@@ -360,18 +441,6 @@ const ProductionOrderFormModal = ({
                   );
                 }
 
-                if (
-                  hasReusable &&
-                  source === "NEW" &&
-                  Number(value) > reusable.freshAvailable
-                ) {
-                  return Promise.reject(
-                    new Error(
-                      `Only ${reusable.freshAvailable} new QR serials available. Generate more Product QR first.`
-                    )
-                  );
-                }
-
                 return Promise.resolve();
               },
             },
@@ -412,8 +481,9 @@ const ProductionOrderFormModal = ({
               lineHeight: 1.5,
             }}
           >
-            Product QR identities are assigned automatically from the
-            generated Product QR pool when the order is created.
+            Product QR identities are generated from the product serial rule
+            when the order is created. Cancelled-order QR reuse is tracked by
+            the server so each unused code can be assigned only once.
           </div>
         </div>
 
