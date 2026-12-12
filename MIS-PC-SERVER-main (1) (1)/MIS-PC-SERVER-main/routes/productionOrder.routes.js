@@ -1,3 +1,4 @@
+import { getProductionOrderRoute, updateProductionOrderRoute } from "../controller/productionOrderRoute.controller.js";
 import e from "express";
 import {
   createProductionOrder,
@@ -23,6 +24,8 @@ router.post("/create", ...orderManagers, createProductionOrder);
 router.get("/all", ...orderManagers, getProductionOrders);
 router.get("/my-line", verifyToken, getMyLineProductionOrders);
 router.get("/reusable-qr", ...orderManagers, getReusableQr);   // before "/:id"
+router.get("/:id/route", ...orderManagers, getProductionOrderRoute);
+router.put("/:id/route", ...orderManagers, updateProductionOrderRoute);
 router.get("/:id", ...orderManagers, getProductionOrderById);
 router.put("/:id/update", ...orderManagers, updateProductionOrder);
 router.patch("/:id/cancel", ...orderManagers, cancelProductionOrder);

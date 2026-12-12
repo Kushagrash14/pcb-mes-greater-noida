@@ -304,6 +304,16 @@ export const validateProductionOrderSequence = async (
   }
 
   const item = itemRows[0];
+  // Serialize route changes with scans and read the latest committed status.
+  const [lockedOrders] = await conn.query(
+    `SELECT status, route_configured, line_id FROM production_orders WHERE id = ? FOR UPDATE`,
+    [item.production_order_id]
+  );
+  if (lockedOrders.length) {
+    item.order_status = lockedOrders[0].status;
+    item.route_configured = lockedOrders[0].route_configured;
+    item.line_id = lockedOrders[0].line_id;
+  }
 
   // ============================================================
   // 5. Production Order must be RUNNING
@@ -375,7 +385,7 @@ export const validateProductionOrderSequence = async (
     WHERE product_id = ?
       AND line_id = ?
       AND stage_id = ?
-    LIMIT 1
+    LIMIT 1 FOR UPDATE
     `,
     [item.product_id, lineId, stageId]
   );
@@ -409,7 +419,7 @@ export const validateProductionOrderSequence = async (
     FROM production_order_stages
     WHERE production_order_id = ?
       AND stage_id = ?
-    LIMIT 1
+    LIMIT 1 FOR UPDATE
     `,
     [item.production_order_id, stageId]
   );
@@ -443,7 +453,7 @@ export const validateProductionOrderSequence = async (
         AND pos.sequence_order < ?
         AND psf.is_external_dependency = 0
       ORDER BY pos.sequence_order DESC
-      LIMIT 1
+      LIMIT 1 FOR UPDATE
       `,
       [item.product_id, item.production_order_id, productionOrderStage.sequence_order]
     );
@@ -460,7 +470,7 @@ export const validateProductionOrderSequence = async (
         WHERE pos.production_order_id = ?
           AND psf.scan_mode = 'CUSTOMER_BINDING'
         ORDER BY pos.sequence_order ASC
-        LIMIT 1
+        LIMIT 1 FOR UPDATE
         `,
         [item.product_id, item.production_order_id]
       );

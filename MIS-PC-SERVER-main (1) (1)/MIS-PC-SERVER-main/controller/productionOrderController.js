@@ -2237,11 +2237,14 @@ export const getProductionOrderById = async (req, res) => {
         pos.id,
         pos.stage_id,
         s.name AS stage_name,
+        s.line_id,
+        pl.name AS line_name,
         pos.sequence_order,
         pos.next_expected_sequence,
         pos.status
       FROM production_order_stages pos
       INNER JOIN stages s ON s.id = pos.stage_id
+      LEFT JOIN production_lines pl ON pl.id = s.line_id
       WHERE pos.production_order_id = ?
       ORDER BY pos.sequence_order ASC
       `,

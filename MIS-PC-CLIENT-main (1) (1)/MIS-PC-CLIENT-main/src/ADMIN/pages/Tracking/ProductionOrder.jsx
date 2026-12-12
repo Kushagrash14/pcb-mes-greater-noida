@@ -4,6 +4,7 @@ import { Search, Eye, Pencil, Trash2, Package, ArrowLeft, ChevronRight, Plus } f
 import dayjs from "dayjs";
 import api from "../../../services/API/api";
 import MasterTable from "../Masters/components/MasterTable";
+import ProductionOrderRouteModal from "./ProductionOrderRouteModal.jsx";
 import ProductionOrderFormModal from "./CreateProductionOrderModal.jsx";
 
 // ------------------------------------------------------------------
@@ -163,6 +164,7 @@ const ProductionOrdersPage = () => {
   const [formOpen, setFormOpen] = useState(false);
   const [formMode, setFormMode] = useState("create");
   const [editRecord, setEditRecord] = useState(null);
+  const [routeRecord, setRouteRecord] = useState(null);
 
   // View drawer
   const [viewDrawerOpen, setViewDrawerOpen] = useState(false);
@@ -484,6 +486,10 @@ const ProductionOrdersPage = () => {
       <ActionButton key="view" icon={Eye} title="View" onClick={() => handleView(record)} />,
     ];
 
+    if (["PLANNED", "RUNNING", "PAUSED"].includes(record.status)) {
+      buttons.push(<ActionButton key="route" label="Edit Route" tone="edit"
+        onClick={() => setRouteRecord(record)} />);
+    }
     if (record.status === "PLANNED") {
       buttons.push(
         <ActionButton key="edit" icon={Pencil} tone="edit" title="Edit" onClick={() => openEdit(record)} />,
@@ -858,6 +864,8 @@ const ProductionOrdersPage = () => {
         ? renderProductStep()
         : renderOrdersStep()}
 
+      {routeRecord && <ProductionOrderRouteModal record={routeRecord} onClose={() => setRouteRecord(null)}
+        onSaved={() => { setRouteRecord(null); fetchOrders(); }} />}
       <ProductionOrderFormModal
         open={formOpen}
         mode={formMode}
@@ -890,6 +898,9 @@ const ProductionOrdersPage = () => {
                 </Descriptions.Item>
 
                 <Descriptions.Item label="Line">{viewOrder.line_name || "—"}</Descriptions.Item>
+                <Descriptions.Item label="Production Route">
+                  {[...new Set((viewOrder.stages || []).map(stage => stage.line_name).filter(Boolean))].join(" \u2192 ") || viewOrder.line_name}
+                </Descriptions.Item>
 
                 <Descriptions.Item label="Target Qty">{viewOrder.target_qty}</Descriptions.Item>
 
