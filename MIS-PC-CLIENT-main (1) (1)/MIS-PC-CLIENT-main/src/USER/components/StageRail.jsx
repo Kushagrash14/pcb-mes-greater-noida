@@ -81,6 +81,11 @@ function StageTile({ label, index, st, isFlashing, isMyStage, isMissingBlinking 
 }
 
 export default function StageRail({ stages, stageStatus, flashIndices, assignedStageIndex, missingStages }) {
+  const safeStages = Array.isArray(stages) ? stages : [];
+  const safeStatus = Array.isArray(stageStatus) ? stageStatus : [];
+  const safeMissing = Array.isArray(missingStages) ? missingStages : [];
+  const flashing = flashIndices instanceof Set ? flashIndices : new Set();
+
   return (
     <div
       style={{
@@ -109,21 +114,21 @@ export default function StageRail({ stages, stageStatus, flashIndices, assignedS
         All Stations
       </Text>
       <Space direction="vertical" size={6} style={{ width: "100%", flex: 1 }}>
-        {stages.length === 0 && (
+        {safeStages.length === 0 && (
           <Text type="secondary" style={{ fontSize: 11, padding: "6px 4px" }}>
             Select an ERP number to load stages.
           </Text>
         )}
 
-        {stages.map((label, index) => (
+        {safeStages.map((label, index) => (
           <StageTile
-            key={label}
-            label={label}
+            key={`${label || "stage"}-${index}`}
+            label={label || `Stage ${index + 1}`}
             index={index}
-            st={stageStatus[index]}
-            isFlashing={flashIndices.has(index)}
+            st={safeStatus[index]}
+            isFlashing={flashing.has(index)}
             isMyStage={index === assignedStageIndex}
-            isMissingBlinking={missingStages.some((m) => m.index === index)}
+            isMissingBlinking={safeMissing.some((m) => m?.index === index)}
           />
         ))}
       </Space>

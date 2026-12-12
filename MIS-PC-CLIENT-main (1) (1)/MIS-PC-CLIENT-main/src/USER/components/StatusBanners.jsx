@@ -4,7 +4,8 @@ import { Alert, Space, Tag, Typography } from "antd";
 const { Text } = Typography;
 
 export function MissingStageBanner({ missingStages, onClose }) {
-  if (!missingStages.length) return null;
+  const stages = Array.isArray(missingStages) ? missingStages : [];
+  if (!stages.length) return null;
 
   return (
     <Alert
@@ -15,7 +16,7 @@ export function MissingStageBanner({ missingStages, onClose }) {
       message={
         <span style={{ fontSize: 12.5 }}>
           <strong>Missing stage(s):</strong>{" "}
-          {missingStages.map((s) => s.label).join(", ")} must be scanned before this stage. They're
+          {stages.map((s) => s?.label || "Unknown stage").join(", ")} must be scanned before this stage. They're
           marked red on the left rail.
         </span>
       }
@@ -47,8 +48,8 @@ export function StatusBar({ status, errorMessage, successMessage }) {
         <Text type="secondary" style={{ fontSize: 12 }}>
           STATUS :
         </Text>
-        {errorMessage && <Tag color="orange">{errorMessage || status}</Tag>}
-        {successMessage && <Tag color="green">{successMessage}</Tag>}
+        {errorMessage ? <Tag color="orange">{String(errorMessage || status || "")}</Tag> : null}
+        {successMessage ? <Tag color="green">{String(successMessage)}</Tag> : null}
       </Space>
     </div>
   );

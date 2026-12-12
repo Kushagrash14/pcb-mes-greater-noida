@@ -8,7 +8,8 @@ import UserProtected from "./Authentication/ProtectedRoutes/UserProtected.jsx";
 import AdminProtected from "./Authentication/ProtectedRoutes/AdminProtected.jsx";
 
 import UserLayout from "./User/layout/UserLayout.jsx";
-import MiInput from "./User/pages/miinput.jsx";
+import MiInput from "./User/pages/MiInput.jsx";
+import ScanErrorBoundary from "./User/components/ScanErrorBoundary.jsx";
 
 import AdminLayout from "./ADMIN/layout/AdminLayout.jsx";
 
@@ -60,7 +61,14 @@ function App() {
           path="/user"
           element={<UserLayout userName="Himanshu" onLogout={() => {}} />}
         >
-          <Route path="dashboard" element={<MiInput />} />
+          <Route
+            path="dashboard"
+            element={
+              <ScanErrorBoundary>
+                <MiInput />
+              </ScanErrorBoundary>
+            }
+          />
           <Route path="workspace" element={<div>Workspace</div>} />
           <Route path="reports" element={<div>User Reports</div>} />
           <Route path="settings" element={<div>User Settings</div>} />

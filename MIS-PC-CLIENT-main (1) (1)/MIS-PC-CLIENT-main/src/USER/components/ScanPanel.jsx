@@ -76,7 +76,9 @@ export default function ScanPanel({
           showSearch
           allowClear
           optionFilterProp="label"
-          filterOption={(input, option) => option.label.toLowerCase().includes(input.toLowerCase())}
+          filterOption={(input, option) =>
+            String(option?.label || "").toLowerCase().includes(String(input || "").toLowerCase())
+          }
           options={products.map((p) => ({
             value: p.id,
             label: `${p.erp_no || "—"} — ${p.name}`,

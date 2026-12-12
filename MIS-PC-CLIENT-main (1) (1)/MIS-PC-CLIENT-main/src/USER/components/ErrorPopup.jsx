@@ -65,10 +65,10 @@ export default function ErrorPopup({ popup }) {
                 marginBottom: 2,
               }}
             >
-              {popup.title}
+              {String(popup.title || "Scan Failed")}
             </Text>
             <Text style={{ fontSize: 12, color: "#475569", lineHeight: 1.5 }}>
-              {popup.message}
+              {String(popup.message || "Please try again.")}
             </Text>
           </div>
         </div>
