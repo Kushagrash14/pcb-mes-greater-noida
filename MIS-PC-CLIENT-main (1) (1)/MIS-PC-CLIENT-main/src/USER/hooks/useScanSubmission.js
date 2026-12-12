@@ -437,13 +437,14 @@ const showErrorPopup = (popup) => {
   // ------------------------------------------------------------------
   // WIP Bar Code field — dispatches by scan_mode
   // ------------------------------------------------------------------
-  const handleWipCodeScanned = async () => {
+  const handleWipCodeScanned = async (submittedCode) => {
     try {
     // Scanner input can briefly be null while the selected product/order is
     // changing. Normalize it before calling string methods so a scan cannot
     // crash the whole screen.
-    const code = typeof form?.wipBarCode === "string"
-      ? form.wipBarCode.trim().toUpperCase()
+    const rawCode = typeof submittedCode === "string" ? submittedCode : form?.wipBarCode;
+    const code = typeof rawCode === "string"
+      ? rawCode.trim().toUpperCase()
       : "";
 
     if (!code) return;

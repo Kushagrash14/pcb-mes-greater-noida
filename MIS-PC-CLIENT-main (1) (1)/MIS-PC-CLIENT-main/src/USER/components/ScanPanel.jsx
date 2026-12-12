@@ -135,7 +135,16 @@ export default function ScanPanel({
         placeholder={!form.productId ? " Select a product first" : " Scan QR "}
         value={form.wipBarCode}
         onChange={onWipCodeChange}
-        onPressEnter={onWipCodeScanned}
+        onKeyDown={(event) => {
+          const barcode = event.currentTarget.value;
+          const scanTab = event.key === "Tab" && !event.shiftKey && barcode.trim();
+          if (event.key !== "Enter" && !scanTab) return;
+          if (event.nativeEvent.isComposing || event.repeat) return;
+          event.preventDefault();
+          // Read directly from the input because scanner keystrokes can
+          // arrive before React commits the final controlled-input update.
+          onWipCodeScanned(barcode);
+        }}
         onFocus={() => setWipFocused(true)}
         onBlur={() => setWipFocused(false)}
         prefix={<QrcodeOutlined style={{ color: "#3a6d95", fontSize: 18 }} />}

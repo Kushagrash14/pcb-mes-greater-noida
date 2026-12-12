@@ -1,6 +1,5 @@
 import "react";
 import { Row, Col, Typography } from "antd";
-import { PieChart, Pie, Cell, ResponsiveContainer } from "recharts";
 import { asFiniteNumber } from "../utils/scanDisplay";
 
 const { Text } = Typography;
@@ -13,12 +12,6 @@ function StatCard({ title, value, color, chartPercent }) {
   const numericPercent = Number(chartPercent);
   const hasChart = Number.isFinite(numericPercent);
   const clamped = hasChart ? Math.min(100, Math.max(0, numericPercent)) : 0;
-  const chartData = hasChart
-    ? [
-        { name: "filled", value: clamped },
-        { name: "remaining", value: 100 - clamped },
-      ]
-    : null;
 
   return (
     <Col span={6}>
@@ -68,23 +61,16 @@ function StatCard({ title, value, color, chartPercent }) {
 
         {hasChart && (
           <div style={{ width: 50, height: 50, flexShrink: 0, position: "relative" }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={chartData}
-                  dataKey="value"
-                  innerRadius={14}
-                  outerRadius={24}
-                  startAngle={90}
-                  endAngle={-270}
-                  stroke="none"
-                  isAnimationActive
-                >
-                  <Cell fill={color} />
-                  <Cell fill={`${color}25`} />
-                </Pie>
-              </PieChart>
-            </ResponsiveContainer>
+            <div
+              aria-hidden="true"
+              style={{
+                position: "absolute",
+                inset: 1,
+                borderRadius: "50%",
+                background: `conic-gradient(${color} ${clamped}%, ${color}25 0)`,
+                maskImage: "radial-gradient(circle, transparent 14px, black 14.5px)",
+              }}
+            />
             <div
               style={{
                 position: "absolute",
