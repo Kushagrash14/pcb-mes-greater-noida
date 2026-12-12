@@ -1,6 +1,7 @@
 import "react";
 import { Row, Col, Typography } from "antd";
 import { PieChart, Pie, Cell, ResponsiveContainer } from "recharts";
+import { asFiniteNumber } from "../utils/scanDisplay";
 
 const { Text } = Typography;
 
@@ -9,8 +10,9 @@ const { Text } = Typography;
 // Pass `chartPercent` (0-100) to render a small donut ring — used on
 // ACHIEVED / REMAINS % so those two read as progress at a glance.
 function StatCard({ title, value, color, chartPercent }) {
-  const hasChart = typeof chartPercent === "number" && !Number.isNaN(chartPercent);
-  const clamped = hasChart ? Math.min(100, Math.max(0, chartPercent)) : 0;
+  const numericPercent = Number(chartPercent);
+  const hasChart = Number.isFinite(numericPercent);
+  const clamped = hasChart ? Math.min(100, Math.max(0, numericPercent)) : 0;
   const chartData = hasChart
     ? [
         { name: "filled", value: clamped },
@@ -61,7 +63,7 @@ function StatCard({ title, value, color, chartPercent }) {
           >
             {title}
           </Text>
-          <Text style={{ fontSize: 22, fontWeight: 800, color }}>{value}</Text>
+          <Text style={{ fontSize: 22, fontWeight: 800, color }}>{String(value ?? 0)}</Text>
         </div>
 
         {hasChart && (
@@ -105,25 +107,27 @@ function StatCard({ title, value, color, chartPercent }) {
 }
 
 export default function StatsRow({ stageStats }) {
+  const stats = stageStats || {};
+  const targetQty = asFiniteNumber(stats.targetQty);
+  const achievedQty = asFiniteNumber(stats.achievedQty);
+  const remainsQty = asFiniteNumber(stats.remainsQty);
+  const achievementPercent = asFiniteNumber(stats.achievementPercent);
+
   return (
     <Row gutter={14} style={{ flexShrink: 0, height: 100 }}>
-      <StatCard title="PLAN" value={stageStats.targetQty} color="#3a6d95" />
-      <StatCard title="PRODUCTION" value={stageStats.achievedQty} color="#c9820a" />
+      <StatCard title="PLAN" value={targetQty} color="#3a6d95" />
+      <StatCard title="PRODUCTION" value={achievedQty} color="#c9820a" />
       <StatCard
         title="ACHIEVED"
-        value={stageStats.achievedQty}
+        value={achievedQty}
         color="#0f9a90"
-        chartPercent={stageStats.achievementPercent}
+        chartPercent={achievementPercent}
       />
       <StatCard
         title="REMAINS "
-        value={`${stageStats.remainsQty}`}
+        value={remainsQty}
         color="#d1483c"
-        chartPercent={
-          stageStats.targetQty
-            ? ((stageStats.achievedQty / stageStats.targetQty) * 100).toFixed(2)
-            : 0
-        }      
+        chartPercent={targetQty ? (achievedQty / targetQty) * 100 : 0}
       />
     </Row>
   );

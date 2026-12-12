@@ -165,7 +165,7 @@ export default function MIInput() {
                   onCheckPrinter={printer.checkStatus}
                   isPackagingStage={
                     isPackagingStage || 
-                    user?.stage?.name?.trim().toUpperCase() === "PACKAGING"
+                    String(user?.stage?.name || "").trim().toUpperCase() === "PACKAGING"
                   }
                 />
             </Col>

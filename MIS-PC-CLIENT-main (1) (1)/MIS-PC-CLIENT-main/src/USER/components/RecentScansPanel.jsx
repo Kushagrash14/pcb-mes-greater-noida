@@ -268,7 +268,7 @@ const submitPartialClosure = async () => {
           </Text>
         )}
 
-        {recentScans?.map((s) => (
+        {(Array.isArray(recentScans) ? recentScans : []).map((s) => (
           <div
             key={s.id}
             style={{
@@ -284,11 +284,11 @@ const submitPartialClosure = async () => {
           >
             <div style={{ display: "flex", flexDirection: "row", gap: 10, minWidth: 0 }}>
               <Text style={{ fontSize: 12.5, fontWeight: 600, color: "#1b2430" }}>
-                {s?.scanned_value ?? ""}
+                {String(s?.scanned_value ?? "")}
               </Text>
               {s?.customer_qr && (
                 <Text style={{ fontSize: 11, color: "#032aa9" }}>
-                 <DoubleRightOutlined />  {s.customer_qr}
+                 <DoubleRightOutlined />  {String(s.customer_qr)}
                 </Text>
               )}
             </div>

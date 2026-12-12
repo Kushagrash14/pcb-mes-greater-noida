@@ -5,6 +5,7 @@ import { SCAN_MODES } from "../constants/scanModes";
 import { CUSTOMER_BINDING_PCB_ERRORS, ERROR_POPUP_CONFIG, getErrorPopupConfig } from "../constants/errorPopupConfig";
 import useBoxLabelPrinter from "./useBoxLabelPrinter";
 import { playAlarm, unlockAudio } from "../../utils/alertSound";
+import { asDisplayText, asScanResult } from "../utils/scanDisplay";
 
 
 // Everything to do with actually recording a scan: the left-rail
@@ -58,6 +59,7 @@ export default function useScanSubmission({
   const pendingRef = useRef([]);      // always-current copy, so fast scans never see stale state
   const savingRef = useRef(false);    // blocks scans while a group is being saved
   const pendingScanIdRef = useRef(0);
+  const missingStagesRef = useRef([]);
 
 
   useEffect(() => {
@@ -72,6 +74,10 @@ export default function useScanSubmission({
   useEffect(() => {
     pendingRef.current = pendingGroupScans;
   }, [pendingGroupScans]);
+
+  useEffect(() => {
+    missingStagesRef.current = missingStages;
+  }, [missingStages]);
 
   useEffect(() => {
     wipCodeRef.current?.focus();
@@ -142,15 +148,17 @@ const showErrorPopup = (popup) => {
       clearTimeout(missingResetTimeoutRef.current);
       missingResetTimeoutRef.current = null;
     }
-    setMissingStages((prevMissing) => {
-      if (prevMissing.length) {
-        const indexesToReset = new Set(prevMissing.map((m) => m.index));
-        setStageStatus((prevStatus) =>
-          prevStatus.map((s, i) => (indexesToReset.has(i) && s === "error" ? "pending" : s))
-        );
-      }
-      return [];
-    });
+    const indexesToReset = new Set(
+      (missingStagesRef.current || []).map((stage) => stage.index)
+    );
+    if (indexesToReset.size) {
+      setStageStatus((prevStatus) =>
+        prevStatus.map((status, index) =>
+          indexesToReset.has(index) && status === "error" ? "pending" : status
+        )
+      );
+    }
+    setMissingStages([]);
   };
 
   // ------------------------------------------------------------------
@@ -182,11 +190,14 @@ const showErrorPopup = (popup) => {
   };
 
   const playConfirmAnimation = async (newIndex) => {
-    const priorRange = Array.from({ length: newIndex }, (_, k) => k);
+    const safeIndex = Number(newIndex);
+    if (!Number.isInteger(safeIndex) || safeIndex < 0) return;
+
+    const priorRange = Array.from({ length: safeIndex }, (_, k) => k);
     if (priorRange.length) {
       await Promise.all(priorRange.map((idx) => flashTile(idx, 1)));
     }
-    await flashTile(newIndex, 2);
+    await flashTile(safeIndex, 2);
   };
 
   // ------------------------------------------------------------------
@@ -220,6 +231,9 @@ const showErrorPopup = (popup) => {
   // GROUP_CREATE's "Save Group", GROUP_SCAN, and CUSTOMER_BINDING).
   // ------------------------------------------------------------------
   const handleStageScanned = (index, data) => {
+    data = asScanResult(data, "The server returned an invalid scan response.");
+    const message = asDisplayText(data.message, "Scan failed. Please try again.");
+
     if (!data.success) {
       const { popupType, title } = getErrorPopupConfig(data.errorType);
 
@@ -230,24 +244,24 @@ const showErrorPopup = (popup) => {
             if (index >= 0 && index < next.length) next[index] = "done";
             return next;
           });
-          setErrorMessage(data.message);
-          showErrorPopup({ type: popupType, title, message: data.message });
+          setErrorMessage(message);
+          showErrorPopup({ type: popupType, title, message });
           break;
 
         case "ALREADY_COMPLETED":
-          setErrorMessage(data.message);
-          showErrorPopup({ type: popupType, title, message: data.message });
+          setErrorMessage(message);
+          showErrorPopup({ type: popupType, title, message });
           break;
 
         case "BACKWARD_SCAN":
-          setErrorMessage(data.message);
-          showErrorPopup({ type: popupType, title, message: data.message });
+          setErrorMessage(message);
+          showErrorPopup({ type: popupType, title, message });
           break;
 
         case "MISSING_STAGES": {
           const missingList = (data.missing || []).map((stage) => ({
             index: stage.sequence_no - 1,
-            label: stage.stage_name,
+            label: asDisplayText(stage.stage_name, "Unknown stage"),
           }));
 
           setStageStatus((prev) => {
@@ -259,8 +273,8 @@ const showErrorPopup = (popup) => {
           });
 
           setMissingStages(missingList);
-          setErrorMessage(data.message);
-          showErrorPopup({ type: popupType, title, message: data.message });
+          setErrorMessage(message);
+          showErrorPopup({ type: popupType, title, message });
 
           if (missingResetTimeoutRef.current) clearTimeout(missingResetTimeoutRef.current);
           missingResetTimeoutRef.current = setTimeout(clearMissingHighlight, 10000);
@@ -277,14 +291,17 @@ const showErrorPopup = (popup) => {
               if (dependencyIndex >= 0 && dependencyIndex < next.length) next[dependencyIndex] = "error";
               return next;
             });
-            setMissingStages([{ index: dependencyIndex, label: dependency.stage_name }]);
+            setMissingStages([{
+              index: dependencyIndex,
+              label: asDisplayText(dependency.stage_name, "Unknown stage"),
+            }]);
           }
 
-          setErrorMessage(data.message);
+          setErrorMessage(message);
           showErrorPopup({
             type: popupType,
-            title: `${dependency?.machine_type || "External Machine"} Validation Failed`,
-            message: data.message,
+            title: `${asDisplayText(dependency?.machine_type, "External Machine")} Validation Failed`,
+            message,
           });
 
           if (missingResetTimeoutRef.current) clearTimeout(missingResetTimeoutRef.current);
@@ -306,8 +323,8 @@ const showErrorPopup = (popup) => {
           if (!isKnownErrorType) {
             console.warn("submitScan response missing or unknown errorType:", data);
           }
-          setErrorMessage(data.message || "Scan failed.");
-          showErrorPopup({ type: popupType, title, message: data.message || "Scan failed. Please try again." });
+          setErrorMessage(message);
+          showErrorPopup({ type: popupType, title, message });
         }
       }
 
@@ -354,31 +371,31 @@ const showErrorPopup = (popup) => {
         production_order_id: form.productionOrderId,
       });
 
-      const response = res?.data;
-      const scanData = response?.data;
+      const response = asScanResult(res?.data, "The server returned an empty scan response.");
+      const scanData = response?.data && typeof response.data === "object" ? response.data : null;
 
-      setErrorMessage(null);
-      setSuccessMessage(`${code} has been successfully recorded.`);
-      setTimeout(() => setSuccessMessage(null), 10000);
+      if (response.success) {
+        setErrorMessage(null);
+        setSuccessMessage(`${code} has been successfully recorded.`);
+        setTimeout(() => setSuccessMessage(null), 10000);
 
-      setStageStats((prev) => ({
-        ...prev,
-        targetQty: scanData?.stage_target_qty ?? prev.targetQty,
-        achievedQty: scanData?.stage_achieved_qty ?? prev.achievedQty,
-        remainingQty: scanData?.stage_remaining_qty ?? prev.remainingQty,
-        remainsQty: scanData?.stage_remaining_qty ?? prev.remainsQty,
-        achievementPercent: scanData?.stage_achievement_percent ?? prev.achievementPercent,
-      }));
+        setStageStats((prev) => ({
+          ...prev,
+          targetQty: scanData?.stage_target_qty ?? prev.targetQty,
+          achievedQty: scanData?.stage_achieved_qty ?? prev.achievedQty,
+          remainingQty: scanData?.stage_remaining_qty ?? prev.remainingQty,
+          remainsQty: scanData?.stage_remaining_qty ?? prev.remainsQty,
+          achievementPercent: scanData?.stage_achievement_percent ?? prev.achievementPercent,
+        }));
 
-      fetchLatestScans();
+        fetchLatestScans();
+      }
+
       return response;
     } catch (err) {
-      return (
-        err?.response?.data || {
-          success: false,
-          errorType: "NETWORK_ERROR",
-          message: "Scan submission failed",
-        }
+      return asScanResult(
+        err?.response?.data,
+        "Scan submission failed"
       );
     }
   };
@@ -398,8 +415,7 @@ const showErrorPopup = (popup) => {
         production_order_id: form.productionOrderId,
       });
 
-      const response = res?.data || {};
-      const normalized = { ...response, success: response.success ?? response.ok };
+      const normalized = asScanResult(res?.data, "Customer binding submission failed");
 
       if (normalized.success) {
         setErrorMessage(null);
@@ -411,13 +427,10 @@ const showErrorPopup = (popup) => {
       return normalized;
     } catch (err) {
       console.error("Error submitting customer binding:", err);
-      const errData = err?.response?.data || {};
-      return {
-        ...errData,
-        success: errData.success ?? errData.ok ?? false,
-        errorType: errData.errorType || "NETWORK_ERROR",
-        message: errData.message || "Customer binding submission failed",
-      };
+      return asScanResult(
+        err?.response?.data,
+        "Customer binding submission failed"
+      );
     }
   };
 
@@ -425,6 +438,7 @@ const showErrorPopup = (popup) => {
   // WIP Bar Code field — dispatches by scan_mode
   // ------------------------------------------------------------------
   const handleWipCodeScanned = async () => {
+    try {
     // Scanner input can briefly be null while the selected product/order is
     // changing. Normalize it before calling string methods so a scan cannot
     // crash the whole screen.
@@ -561,9 +575,9 @@ const showErrorPopup = (popup) => {
 
       setForm((f) => ({ ...f, wipBarCode: "" }));
 
-      if (result.success) {
+      if (result?.success) {
         setPendingPcbQr(null);
-      } else if (CUSTOMER_BINDING_PCB_ERRORS.has(result.errorType)) {
+      } else if (CUSTOMER_BINDING_PCB_ERRORS.has(result?.errorType)) {
         // The problem was with the PCB scan (not found / already bound /
         // wrong product / inactive) — restart the 2-step flow.
         setPendingPcbQr(null);
@@ -582,12 +596,20 @@ const showErrorPopup = (popup) => {
     const resultIndex = result?.data?.sequence_no ? result.data.sequence_no - 1 : assignedStageIndex;
     setForm((f) => ({ ...f, wipBarCode: "" }));   // ← add this
 
-    if (result.success) {
+    if (result?.success) {
       setForm((f) => ({ ...f, wipBarCode: "" }));
     }
     setTimeout(() => wipCodeRef.current?.focus(), 50);
 
     handleStageScanned(resultIndex, result);
+    } catch (error) {
+      console.error("Unhandled scan error:", error);
+      const message = "Scan could not be completed. Please retry or contact your supervisor.";
+      setForm((current) => ({ ...current, wipBarCode: "" }));
+      setErrorMessage(message);
+      showErrorPopup({ type: "ERROR", title: "Scan error", message });
+      setTimeout(() => wipCodeRef.current?.focus(), 50);
+    }
   };
 
 
@@ -650,10 +672,9 @@ const showErrorPopup = (popup) => {
   } catch (err) {
     const data = err?.response?.data;
     handleStageScanned(assignedStageIndex, {
-      ...data,
+      ...asScanResult(data, "Failed to save group"),
       success: false,
       errorType: data?.errorType || "NETWORK_ERROR",
-      message: data?.message || "Failed to save group",
     });
   } finally {
     savingRef.current = false;
